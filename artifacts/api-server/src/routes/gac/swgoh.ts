@@ -243,8 +243,11 @@ export async function fetchPlayerProfile(allyCode: string): Promise<PlayerProfil
 }
 
 /**
- * GAC history endpoint is not available on the swgoh.gg public API.
- * Returns empty gracefully.
+ * GAC history is not available via swgoh.gg's public API.
+ * swgoh.gg's web pages are protected by Cloudflare Turnstile (interactive
+ * challenge requiring human click) when accessed from server IPs.
+ * Integrate SWGOH Comlink (github.com/swgoh-utils/swgoh-comlink) to unlock
+ * this data — it connects directly to the game's live servers.
  */
 export async function fetchPlayerHistory(_allyCode: string): Promise<GacRound[]> {
   return [];
