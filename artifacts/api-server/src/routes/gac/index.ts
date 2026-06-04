@@ -10,12 +10,14 @@ import { fetchPlayerProfile, fetchPlayerHistory, fetchCounters } from "./swgoh";
 import {
   analyzeDefensePattern,
   predictBackWall,
-  findBestCounter,
-  suggestMyDefense,
   estimateWinProbability,
   extractOpponentOffensePatterns,
 } from "./analysis";
-import { generateThrawnCommentary, generateGPTAttackPlan } from "./thrawn";
+import {
+  generateThrawnCommentary,
+  generateGPTAttackPlan,
+  generateGPTDefensePlan,
+} from "./thrawn";
 
 const router: IRouter = Router();
 
@@ -93,35 +95,44 @@ router.post("/gac/matchup", async (req, res): Promise<void> => {
       fetchPlayerProfile(opponent_ally_code),
     ]);
 
-    // History and counters gracefully return [] if unavailable
-    const [myHistory, opponentHistory, counters] = await Promise.all([
-      fetchPlayerHistory(my_ally_code),
+    const [opponentHistory] = await Promise.all([
       fetchPlayerHistory(opponent_ally_code),
-      fetchCounters(fmt),
     ]);
 
     const defensePattern = analyzeDefensePattern(opponentHistory, fmt);
     const opponentOffensePatterns = extractOpponentOffensePatterns(opponentHistory, fmt);
     const winProbability = estimateWinProbability(
-      myProfile, opponentProfile, myHistory, opponentHistory, counters, fmt
+      myProfile, opponentProfile, [], opponentHistory, [], fmt
     );
-    const myDefense = suggestMyDefense(myProfile, opponentHistory, counters, fmt);
+
+    // Build indexed roster for GPT defense suggestion
+    const indexedMyRoster = myProfile.characters.map((c, i) => ({
+      index: i + 1,
+      base_id: c.base_id,
+      name: c.name,
+      relic_tier: c.relic_tier,
+      is_galactic_legend: c.is_galactic_legend,
+    }));
 
     const myGLCount = myProfile.characters.filter((c) => c.is_galactic_legend).length;
     const oppGLCount = opponentProfile.characters.filter((c) => c.is_galactic_legend).length;
 
-    const thrawnCommentary = await generateThrawnCommentary({
-      type: "matchup",
-      winProbability,
-      myGP: myProfile.galactic_power,
-      opponentGP: opponentProfile.galactic_power,
-      myGLCount,
-      oppGLCount,
-      topOffensePatterns: opponentOffensePatterns,
-      consistencyScore: defensePattern.consistency_score,
-      defenseSuggestionsCount: myDefense.length,
-      noHistoryData: opponentHistory.length === 0,
-    });
+    // Run GPT defense plan and Thrawn commentary in parallel (estimate 5 suggestions for prompt context)
+    const [myDefense, thrawnCommentary] = await Promise.all([
+      generateGPTDefensePlan({ myRoster: indexedMyRoster, format: fmt }),
+      generateThrawnCommentary({
+        type: "matchup",
+        winProbability,
+        myGP: myProfile.galactic_power,
+        opponentGP: opponentProfile.galactic_power,
+        myGLCount,
+        oppGLCount,
+        topOffensePatterns: opponentOffensePatterns,
+        consistencyScore: defensePattern.consistency_score,
+        defenseSuggestionsCount: fmt === "3v3" ? 3 : 5,
+        noHistoryData: opponentHistory.length === 0,
+      }),
+    ]);
 
     res.json({
       win_probability: winProbability,
@@ -162,10 +173,10 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
       (c) => !placedDefenseIds.has(c.base_id)
     );
 
-    // ── Only plan vs visible W1+W2 teams (W3 rear is uncharted) ───────────
-    const planTargets = (visible_teams ?? []).filter((t) => t.wall <= 2);
+    // ── Plan vs ALL visible teams (all zones) ──────────────────────────────
+    const planTargets = visible_teams ?? [];
 
-    // ── Build indexed roster for GPT (names needed for prompt quality) ─────
+    // ── Build indexed roster for GPT ───────────────────────────────────────
     const indexedRoster = myAvailableChars.map((c, i) => ({
       index: i + 1,
       base_id: c.base_id,
@@ -240,8 +251,7 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
             omicron_warning: null,
             is_omicron_dependent: false,
             sample_size: 0,
-            reasoning:
-              "GP-ranked fallback (AI plan unavailable). GL exclusivity enforced manually.",
+            reasoning: "GP-ranked fallback (AI plan unavailable). GL exclusivity enforced manually.",
           });
         }
       }
@@ -254,7 +264,7 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
           ) / 100
         : 0.5;
 
-    // ── Predicted rear guard (from remaining opponent roster) ──────────────
+    // ── Predict hidden zones from remaining opponent roster ────────────────
     const [opponentHistory] = await Promise.all([fetchPlayerHistory(opponent_ally_code)]);
     const defensePattern = analyzeDefensePattern(opponentHistory, fmt);
     const visibleNorm = (visible_teams ?? []).map((t) => ({ characters: t.characters, wall: t.wall }));

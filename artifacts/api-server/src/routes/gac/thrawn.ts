@@ -48,7 +48,7 @@ export async function generateThrawnCommentary(context: ThrawnContext): Promise<
 - Calculated victory probability: ${winPct}%
 - ${gpStr}. ${glStr}
 - No prior GAC history data available — assessment based on roster strength alone.
-- I have prepared ${context.defenseSuggestionsCount} defensive formation recommendations
+- I have prepared ${context.defenseSuggestionsCount} AI-generated defensive formation recommendations
 
 Deliver a strategic assessment, acknowledge the win probability with precision, and counsel the Commander on their approach.`;
   }
@@ -59,15 +59,15 @@ Deliver a strategic assessment, acknowledge the win probability with precision, 
 
     prompt = `Attack plan complete:
 - Projected victory probability across all assignments: ${winPct}%
-- ${context.assignmentsCount} attack assignments mapped for the visible walls
+- ${context.assignmentsCount} attack assignments mapped for the visible zones
 - Omicron-dependent matchups requiring attention: ${warnings}
 
-Deliver a confident attack briefing. Note that the plan covers only revealed walls.`;
+Deliver a confident attack briefing. Note that the plan covers only revealed zones.`;
   }
 
   if (context.type === "defense_setup") {
     prompt = `Defense placement phase:
-- ${context.defenseSuggestionsCount} formations recommended
+- ${context.defenseSuggestionsCount} AI-generated meta formations recommended
 
 Counsel the Commander on defensive philosophy against this specific adversary.`;
   }
@@ -109,20 +109,9 @@ function fallbackCommentary(context: ThrawnContext): string {
   return `Commander, your defensive formations have been selected to counter this adversary's known tendencies. Deploy with confidence.`;
 }
 
-// ─── GPT Attack Plan ─────────────────────────────────────────────────────────
+// ─── Shared types ──────────────────────────────────────────────────────────────
 
-export interface GPTAssignment {
-  my_team: string[];
-  my_leader: string | null;
-  target_team: string[];
-  target_leader: string | null;
-  target_wall: number;
-  win_rate: number;
-  avg_banners: number;
-  reasoning: string;
-}
-
-interface IndexedChar {
+export interface IndexedChar {
   index: number;
   base_id: string;
   name: string;
@@ -134,6 +123,26 @@ interface ResolvedTarget {
   characters: Array<{ base_id: string; name: string }>;
   leader_name: string | null;
   wall: number;
+}
+
+const WALL_ZONE_NAMES: Record<number, string> = {
+  1: "Top W1",
+  2: "Top W2",
+  3: "Bottom W1",
+  4: "Bottom W2",
+};
+
+// ─── GPT Attack Plan ─────────────────────────────────────────────────────────
+
+export interface GPTAssignment {
+  my_team: string[];
+  my_leader: string | null;
+  target_team: string[];
+  target_leader: string | null;
+  target_wall: number;
+  win_rate: number;
+  avg_banners: number;
+  reasoning: string;
 }
 
 export async function generateGPTAttackPlan(params: {
@@ -154,10 +163,10 @@ export async function generateGPTAttackPlan(params: {
 
   const targetLines = visibleTeams
     .map((t, i) => {
-      const wallLabel = t.wall === 1 ? "Front Wall (W1)" : t.wall === 2 ? "Middle Wall (W2)" : `Wall ${t.wall}`;
+      const zoneName = WALL_ZONE_NAMES[t.wall] ?? `Zone ${t.wall}`;
       const chars = t.characters.map((c) => c.name).join(", ");
       const lead = t.leader_name ? ` | Leader: ${t.leader_name}` : "";
-      return `Target ${String.fromCharCode(65 + i)} — ${wallLabel}${lead}: ${chars}`;
+      return `Target ${String.fromCharCode(65 + i)} — ${zoneName}${lead}: ${chars}`;
     })
     .join("\n");
 
@@ -175,7 +184,7 @@ CRITICAL RULES (game engine rules — violations will break the plan):
 3. Each team must have exactly ${teamSize} characters.
 4. Each character can only appear ONCE across all teams (no reuse).
 5. Assign exactly one of my teams to counter each opponent team shown above.
-6. Use your knowledge of current SWGOH meta team compositions (e.g., Jabba leads with Krrsantan + Boushh Leia; SLKR leads with First Order; JMK leads with GAS/clones; etc.).
+6. Use your knowledge of current SWGOH meta team compositions (e.g., Jabba leads with Krrsantan + Boushh Leia; SLKR leads with First Order; JMK leads with Commander Ahsoka/GAS/clones; Lord Vader leads with Piett/Dark Troopers; etc.).
 
 Respond with valid JSON only — no other text:
 {
@@ -224,7 +233,6 @@ win_rate: 0.0–1.0 float. avg_banners: integer 0–84. target_team_index: 0-bas
     const target = visibleTeams[targetIdx];
     if (!target) continue;
 
-    // Resolve roster numbers → characters, enforcing GL rule
     const requestedNums = (a.my_roster_numbers ?? []);
     let hasGL = false;
     const teamChars: IndexedChar[] = [];
@@ -233,12 +241,11 @@ win_rate: 0.0–1.0 float. avg_banners: integer 0–84. target_team_index: 0-bas
       if (usedRosterIndices.has(num)) continue;
       const char = myRoster.find((r) => r.index === num);
       if (!char) continue;
-      if (char.is_galactic_legend && hasGL) continue; // enforce GL rule
+      if (char.is_galactic_legend && hasGL) continue;
       if (char.is_galactic_legend) hasGL = true;
       teamChars.push(char);
     }
 
-    // Pad team to full size if GPT short-changed us, still respecting GL rule
     if (teamChars.length < teamSize) {
       for (const c of myRoster) {
         if (teamChars.length >= teamSize) break;
@@ -266,4 +273,161 @@ win_rate: 0.0–1.0 float. avg_banners: integer 0–84. target_team_index: 0-bas
   }
 
   return assignments;
+}
+
+// ─── GPT Defense Plan ─────────────────────────────────────────────────────────
+
+export interface GPTDefenseSuggestion {
+  characters: string[];
+  leader: string | null;
+  reason: string;
+  estimated_difficulty: number;
+}
+
+export async function generateGPTDefensePlan(params: {
+  myRoster: IndexedChar[];
+  format: "3v3" | "5v5";
+}): Promise<GPTDefenseSuggestion[]> {
+  const { myRoster, format } = params;
+  const teamCount = format === "3v3" ? 3 : 5;
+  const teamSize = format === "3v3" ? 3 : 5;
+
+  const rosterLines = myRoster
+    .map((c) => {
+      const gl = c.is_galactic_legend ? " [GALACTIC LEGEND]" : "";
+      const tier = c.relic_tier > 0 ? `R${c.relic_tier}` : `G${c.relic_tier ?? "?"}`;
+      return `[${c.index}] ${c.name} (${tier})${gl}`;
+    })
+    .join("\n");
+
+  const prompt = `You are an expert SWGOH GAC strategist. Suggest the best ${teamCount} DEFENSE teams from this roster for ${format} GAC.
+
+ROSTER:
+${rosterLines}
+
+RULES:
+1. Each team must be a coherent meta composition (e.g., Jabba with Krrsantan + Boushh; JMK with Commander Ahsoka/clones; SLKR with First Order; Lord Vader with Piett/Dark Troopers).
+2. GALACTIC LEGENDS cannot share a team. Max one GL per team.
+3. Each character can appear at most ONCE across all teams.
+4. Use exactly ${teamSize} characters per team.
+5. Pick characters that are hard to counter on defense (GLs, high-relic meta leads).
+6. Estimated_difficulty is how hard this team is to beat: 0.0 (easy) to 1.0 (nearly impossible).
+
+Respond with valid JSON only:
+{
+  "teams": [
+    {
+      "roster_numbers": [1, 3, 7, 12, 18],
+      "reason": "one sentence why this defends well",
+      "estimated_difficulty": 0.85
+    }
+  ]
+}`;
+
+  try {
+    const response = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      max_tokens: 1200,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: "You are a SWGOH GAC expert. Output only valid JSON. Never put two Galactic Legends on the same team.",
+        },
+        { role: "user", content: prompt },
+      ],
+    });
+
+    const raw = response.choices[0]?.message?.content ?? "{}";
+    const parsed = JSON.parse(raw) as {
+      teams?: Array<{
+        roster_numbers?: number[];
+        reason?: string;
+        estimated_difficulty?: number;
+      }>;
+    };
+
+    const usedIndices = new Set<number>();
+    const suggestions: GPTDefenseSuggestion[] = [];
+
+    for (const t of parsed.teams ?? []) {
+      const nums = t.roster_numbers ?? [];
+      let hasGL = false;
+      const chars: IndexedChar[] = [];
+
+      for (const num of nums) {
+        if (usedIndices.has(num)) continue;
+        const char = myRoster.find((r) => r.index === num);
+        if (!char) continue;
+        if (char.is_galactic_legend && hasGL) continue;
+        if (char.is_galactic_legend) hasGL = true;
+        chars.push(char);
+      }
+
+      // Pad if needed
+      if (chars.length < teamSize) {
+        for (const c of myRoster) {
+          if (chars.length >= teamSize) break;
+          if (usedIndices.has(c.index)) continue;
+          if (chars.some((x) => x.index === c.index)) continue;
+          if (c.is_galactic_legend && hasGL) continue;
+          if (c.is_galactic_legend) hasGL = true;
+          chars.push(c);
+        }
+      }
+
+      const finalChars = chars.slice(0, teamSize);
+      finalChars.forEach((c) => usedIndices.add(c.index));
+
+      if (finalChars.length > 0) {
+        suggestions.push({
+          characters: finalChars.map((c) => c.base_id),
+          leader: finalChars[0]?.base_id ?? null,
+          reason: t.reason ?? "Meta team composition — high defensive value",
+          estimated_difficulty: Math.min(1, Math.max(0, t.estimated_difficulty ?? 0.6)),
+        });
+      }
+    }
+
+    return suggestions.slice(0, teamCount);
+  } catch (err) {
+    logger.warn({ err }, "GPT defense plan failed — using GP-based fallback");
+    // GP-based fallback
+    const used = new Set<string>();
+    const fallback: GPTDefenseSuggestion[] = [];
+    const glChars = myRoster.filter((c) => c.is_galactic_legend && !used.has(c.base_id));
+    const nonGL = myRoster.filter((c) => !c.is_galactic_legend && !used.has(c.base_id));
+
+    for (const gl of glChars.slice(0, teamCount)) {
+      if (fallback.length >= teamCount) break;
+      const team = [gl];
+      used.add(gl.base_id);
+      for (const c of nonGL) {
+        if (team.length >= teamSize) break;
+        if (used.has(c.base_id)) continue;
+        team.push(c);
+        used.add(c.base_id);
+      }
+      fallback.push({
+        characters: team.map((c) => c.base_id),
+        leader: gl.base_id,
+        reason: `Galactic Legend anchor — high difficulty to clear`,
+        estimated_difficulty: 0.8,
+      });
+    }
+
+    while (fallback.length < teamCount) {
+      const chunk = nonGL.filter((c) => !used.has(c.base_id)).slice(0, teamSize);
+      if (chunk.length === 0) break;
+      chunk.forEach((c) => used.add(c.base_id));
+      fallback.push({
+        characters: chunk.map((c) => c.base_id),
+        leader: chunk[0]?.base_id ?? null,
+        reason: `High relic team — strong defensive placement`,
+        estimated_difficulty: 0.6,
+      });
+    }
+
+    return fallback;
+  }
 }

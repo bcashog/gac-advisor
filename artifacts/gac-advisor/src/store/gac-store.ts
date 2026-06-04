@@ -4,6 +4,13 @@ import type { VisibleTeam, AttackPlan } from '@workspace/api-client-react';
 
 type Format = '3v3' | '5v5';
 
+export interface SavedTeam {
+  id: string;
+  name: string;
+  characters: string[];
+  leader: string | null;
+}
+
 interface GacState {
   myAllyCode: string;
   opponentAllyCode: string;
@@ -12,6 +19,8 @@ interface GacState {
   visibleTeams: VisibleTeam[];
   myDefenseTeams: VisibleTeam[];
   attackPlan: AttackPlan | null;
+
+  savedTeams: SavedTeam[];
 
   setMyAllyCode: (code: string) => void;
   setOpponentAllyCode: (code: string) => void;
@@ -26,6 +35,9 @@ interface GacState {
   setAttackPlan: (plan: AttackPlan | null) => void;
   clearAttack: () => void;
   clear: () => void;
+
+  addSavedTeam: (team: Omit<SavedTeam, 'id'>) => void;
+  removeSavedTeam: (id: string) => void;
 }
 
 export const useGacStore = create<GacState>()(
@@ -37,6 +49,7 @@ export const useGacStore = create<GacState>()(
       visibleTeams: [],
       myDefenseTeams: [],
       attackPlan: null,
+      savedTeams: [],
 
       setMyAllyCode: (code) =>
         set((s) => ({
@@ -64,7 +77,25 @@ export const useGacStore = create<GacState>()(
       clearAttack: () => set({ visibleTeams: [], myDefenseTeams: [], attackPlan: null }),
 
       clear: () =>
-        set({ myAllyCode: '', opponentAllyCode: '', format: '5v5', visibleTeams: [], myDefenseTeams: [], attackPlan: null }),
+        set({
+          myAllyCode: '',
+          opponentAllyCode: '',
+          format: '5v5',
+          visibleTeams: [],
+          myDefenseTeams: [],
+          attackPlan: null,
+        }),
+
+      addSavedTeam: (team) =>
+        set((s) => ({
+          savedTeams: [
+            ...s.savedTeams,
+            { ...team, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
+          ],
+        })),
+
+      removeSavedTeam: (id) =>
+        set((s) => ({ savedTeams: s.savedTeams.filter((t) => t.id !== id) })),
     }),
     { name: 'gac-advisor-storage' }
   )

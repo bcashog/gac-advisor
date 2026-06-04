@@ -1,4 +1,4 @@
-import { useEffect, useRef, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useLocation } from "wouter";
 import { useGacStore } from "@/store/gac-store";
 import { usePlanAttack, useGetPlayerProfile } from "@workspace/api-client-react";
@@ -11,20 +11,23 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 const WALL_LABELS: Record<number, string> = {
-  1: "Front Wall",
-  2: "Middle Wall",
-  3: "Rear Wall",
+  1: "Top W1",
+  2: "Top W2",
+  3: "Bot W1",
+  4: "Bot W2",
 };
-const wallLabel = (w: number) => WALL_LABELS[w] ?? `Wall ${w}`;
+const wallLabel = (w: number) => WALL_LABELS[w] ?? `Zone ${w}`;
 
 export default function Attack() {
   const [_, setLocation] = useLocation();
   const {
     myAllyCode, opponentAllyCode, format,
     visibleTeams, myDefenseTeams, attackPlan,
+    savedTeams,
     addVisibleTeam, removeVisibleTeam,
     addMyDefenseTeam, removeMyDefenseTeam,
     setAttackPlan, clearAttack,
+    addSavedTeam, removeSavedTeam,
   } = useGacStore();
 
   const { data: myProfile, isLoading: myLoading } = useGetPlayerProfile(myAllyCode);
@@ -37,7 +40,7 @@ export default function Attack() {
     if (!myAllyCode || !opponentAllyCode) setLocation("/");
   }, [myAllyCode, opponentAllyCode, setLocation]);
 
-  // Persist fresh plan result to store
+  // Persist plan to store when mutation succeeds
   useEffect(() => {
     if (planMutation.data) setAttackPlan(planMutation.data);
   }, [planMutation.data, setAttackPlan]);
@@ -63,7 +66,7 @@ export default function Attack() {
         my_ally_code: myAllyCode,
         opponent_ally_code: opponentAllyCode,
         format: format as "3v3" | "5v5",
-        visible_teams: visibleTeams.filter((t) => t.wall <= 2),
+        visible_teams: visibleTeams,
         my_placed_defense: myDefenseTeams,
       },
     });
@@ -74,9 +77,10 @@ export default function Attack() {
     () => new Set(myDefenseTeams.flatMap((t) => t.characters)),
     [myDefenseTeams]
   );
-  const w1Teams = visibleTeams.filter((t) => t.wall === 1);
-  const w2Teams = visibleTeams.filter((t) => t.wall === 2);
-  const w3Teams = visibleTeams.filter((t) => t.wall === 3);
+
+  // Group visible teams by zone (top = 1,2; bottom = 3,4)
+  const topTeams = visibleTeams.filter((t) => t.wall === 1 || t.wall === 2);
+  const bottomTeams = visibleTeams.filter((t) => t.wall === 3 || t.wall === 4);
 
   return (
     <div className="space-y-6">
@@ -84,7 +88,7 @@ export default function Attack() {
         isLoading={isPlanning}
         text={
           plan?.thrawn_commentary ||
-          "Identify the enemy forces on the front lines. Enter your defense lineup first, then input visible enemy teams. The assault plan covers Front and Middle walls only."
+          "Survey the battlefield, Commander. Enter your defense lineup to exclude those units from offense, then input every enemy team you can see. The assault plan will cover all revealed zones."
         }
       />
 
@@ -101,15 +105,50 @@ export default function Attack() {
                 </CardTitle>
                 {myDefenseTeams.length > 0 && (
                   <span className="text-xs text-muted-foreground font-mono">
-                    {myDefenseTeams.length} team{myDefenseTeams.length !== 1 ? "s" : ""} — {defenseCharIds.size} chars excluded from offense
+                    {defenseCharIds.size} chars locked to defense
                   </span>
                 )}
               </div>
               <p className="text-xs text-muted-foreground font-mono mt-1">
-                Characters placed on defense will be excluded from your assault pool.
+                Characters placed on defense are excluded from your offense pool. Use "Add &amp; Save" to keep a team for future matchups.
               </p>
             </CardHeader>
             <CardContent className="space-y-3">
+              {/* Saved teams quick-add */}
+              {savedTeams.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-mono text-primary uppercase tracking-widest">
+                    Saved Teams — Quick Add
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {savedTeams.map((team) => (
+                      <div key={team.id} className="flex items-center gap-0.5">
+                        <button
+                          className="font-mono text-[10px] px-2 py-1 rounded border border-primary/30 bg-primary/5 hover:bg-primary/15 text-primary transition-colors"
+                          onClick={() =>
+                            addMyDefenseTeam({
+                              characters: team.characters,
+                              leader: team.leader ?? undefined,
+                              wall: 0,
+                            })
+                          }
+                          title={`${team.characters.map((id) => charName(id)).join(", ")}`}
+                        >
+                          {team.name}
+                        </button>
+                        <button
+                          className="text-muted-foreground hover:text-destructive text-[10px] px-0.5"
+                          onClick={() => removeSavedTeam(team.id)}
+                          title="Delete saved team"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {myLoading ? (
                 <Skeleton className="h-32 w-full bg-secondary/50" />
               ) : myProfile ? (
@@ -117,8 +156,16 @@ export default function Attack() {
                   roster={myProfile.characters}
                   format={format as "3v3" | "5v5"}
                   showWallSelector={false}
-                  addLabel="+ Add Defense Team"
+                  addLabel="+ Add to Defense"
                   onAddTeam={(team) => addMyDefenseTeam({ ...team, wall: 0 })}
+                  onSaveTeam={(team) => {
+                    const leaderName = charName(team.leader ?? team.characters[0] ?? "");
+                    addSavedTeam({
+                      name: leaderName || "Team",
+                      characters: team.characters,
+                      leader: team.leader ?? null,
+                    });
+                  }}
                 />
               ) : (
                 <p className="text-xs text-muted-foreground font-mono text-center py-4">
@@ -160,7 +207,7 @@ export default function Attack() {
                 Enemy Visible Teams
               </CardTitle>
               <p className="text-xs text-muted-foreground font-mono mt-1">
-                Select wall, pick the team you can see, add it. Assault plan uses Front + Middle only.
+                Select the zone (Top W1/W2 or Bottom W1/W2), pick the team you see in-game, then add it. All entered zones are included in the assault plan.
               </p>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -179,22 +226,18 @@ export default function Attack() {
                 </p>
               )}
 
-              {/* Visible teams summary by wall */}
+              {/* Visible teams summary grouped Top / Bottom */}
               {visibleTeams.length > 0 && (
                 <div className="space-y-2 pt-2 border-t border-border">
                   {[
-                    { label: "Front Wall (W1)", teams: w1Teams, wallIdx: 1 },
-                    { label: "Middle Wall (W2)", teams: w2Teams, wallIdx: 2 },
-                    { label: "Rear Wall (W3)", teams: w3Teams, wallIdx: 3 },
+                    { label: "Top Half", teams: topTeams },
+                    { label: "Bottom Half", teams: bottomTeams },
                   ]
                     .filter(({ teams }) => teams.length > 0)
-                    .map(({ label, teams, wallIdx }) => (
-                      <div key={wallIdx}>
+                    .map(({ label, teams }) => (
+                      <div key={label}>
                         <div className="text-[10px] font-mono text-primary uppercase tracking-widest mb-1">
                           {label}
-                          {wallIdx === 3 && (
-                            <span className="text-muted-foreground ml-1">(tracked only — not in plan)</span>
-                          )}
                         </div>
                         {teams.map((team, idx) => {
                           const globalIdx = visibleTeams.indexOf(team);
@@ -204,9 +247,14 @@ export default function Attack() {
                               className="flex justify-between items-start p-1.5 bg-secondary/20 rounded border border-border text-xs font-mono mb-1"
                             >
                               <div className="space-y-0.5">
-                                <span className="text-destructive font-bold">
-                                  {charName(team.leader ?? team.characters[0] ?? "")}
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <Badge variant="outline" className="text-[9px] font-mono px-1 py-0 h-4 border-primary/30 text-primary">
+                                    {wallLabel(team.wall)}
+                                  </Badge>
+                                  <span className="text-destructive font-bold">
+                                    {charName(team.leader ?? team.characters[0] ?? "")}
+                                  </span>
+                                </div>
                                 <div className="text-muted-foreground text-[10px]">
                                   {team.characters.slice(1).map(charName).join(" · ")}
                                 </div>
@@ -225,12 +273,25 @@ export default function Attack() {
                 </div>
               )}
 
-              {/* Generate + Clear buttons */}
+              {/* Error display */}
+              {planMutation.isError && (
+                <Alert variant="destructive" className="bg-destructive/10 border-destructive text-xs font-mono">
+                  <AlertTitle className="font-mono uppercase text-xs">Plan Generation Failed</AlertTitle>
+                  <AlertDescription className="text-xs mt-1">
+                    {planMutation.error instanceof Error
+                      ? planMutation.error.message
+                      : "An error occurred. Check that both ally codes are valid and try again."}
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              {/* Generate + Clear */}
               <div className="flex gap-2 pt-1">
                 <Button
                   className="flex-1 font-mono bg-primary text-primary-foreground uppercase tracking-widest hover:bg-primary/90 disabled:opacity-50 text-xs"
                   onClick={handleGeneratePlan}
-                  disabled={isPlanning}
+                  disabled={isPlanning || visibleTeams.length === 0}
+                  title={visibleTeams.length === 0 ? "Enter at least one enemy team first" : ""}
                 >
                   {isPlanning ? (
                     <span className="flex items-center gap-2">
@@ -238,7 +299,7 @@ export default function Attack() {
                       Calculating…
                     </span>
                   ) : (
-                    "Generate Assault Plan"
+                    `Generate Assault Plan${visibleTeams.length > 0 ? ` (${visibleTeams.length} team${visibleTeams.length !== 1 ? "s" : ""})` : ""}`
                   )}
                 </Button>
                 {(visibleTeams.length > 0 || myDefenseTeams.length > 0 || plan) && (
@@ -248,10 +309,16 @@ export default function Attack() {
                     className="font-mono text-xs border-destructive/30 text-muted-foreground hover:text-destructive hover:border-destructive"
                     onClick={clearAttack}
                   >
-                    Clear All
+                    Clear
                   </Button>
                 )}
               </div>
+
+              {visibleTeams.length === 0 && !plan && (
+                <p className="text-[10px] font-mono text-muted-foreground/60 text-center">
+                  Add at least one enemy team above to enable plan generation.
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -310,75 +377,81 @@ export default function Attack() {
                   </p>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  {plan.assignments.map((a, idx) => {
-                    const wr = toPercent(a.win_rate);
-                    return (
-                      <div key={idx} className="border border-border rounded bg-secondary/20 overflow-hidden">
-                        <div className="bg-secondary/40 px-3 py-1.5 flex justify-between items-center font-mono text-xs border-b border-border">
-                          <span className="text-muted-foreground font-bold">
-                            vs {wallLabel(a.target_wall)}
-                          </span>
-                          <div className="flex gap-3">
-                            <span
-                              className={
-                                wr >= 65
-                                  ? "text-green-400"
-                                  : wr >= 45
-                                  ? "text-yellow-400"
-                                  : "text-red-400"
-                              }
-                            >
-                              {wr}% win rate
+                  {plan.assignments.length === 0 ? (
+                    <p className="text-sm font-mono text-muted-foreground text-center py-6">
+                      No assignments generated — the AI returned no valid counters for the entered teams. Try adding more enemy teams or regenerating.
+                    </p>
+                  ) : (
+                    plan.assignments.map((a, idx) => {
+                      const wr = toPercent(a.win_rate);
+                      return (
+                        <div key={idx} className="border border-border rounded bg-secondary/20 overflow-hidden">
+                          <div className="bg-secondary/40 px-3 py-1.5 flex justify-between items-center font-mono text-xs border-b border-border">
+                            <span className="text-muted-foreground font-bold">
+                              vs {wallLabel(a.target_wall)}
                             </span>
-                            <span className="text-muted-foreground">
-                              ~{Math.round(a.avg_banners)} banners
-                            </span>
+                            <div className="flex gap-3">
+                              <span
+                                className={
+                                  wr >= 65
+                                    ? "text-green-400"
+                                    : wr >= 45
+                                    ? "text-yellow-400"
+                                    : "text-red-400"
+                                }
+                              >
+                                {wr}% win rate
+                              </span>
+                              <span className="text-muted-foreground">
+                                ~{Math.round(a.avg_banners)} banners
+                              </span>
+                            </div>
                           </div>
+                          <div className="p-3 grid grid-cols-2 gap-4">
+                            <div className="space-y-1">
+                              <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">
+                                My Squad
+                              </div>
+                              <div className="font-bold text-primary text-sm">
+                                {charName(a.my_leader ?? a.my_team[0] ?? "")}
+                              </div>
+                              <div className="text-xs text-muted-foreground font-mono leading-relaxed">
+                                {a.my_team.slice(1).map(charName).join(" · ")}
+                              </div>
+                            </div>
+                            <div className="space-y-1 text-right">
+                              <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">
+                                Target
+                              </div>
+                              <div className="font-bold text-destructive text-sm">
+                                {charName(a.target_leader ?? a.target_team[0] ?? "")}
+                              </div>
+                              <div className="text-xs text-muted-foreground font-mono leading-relaxed">
+                                {a.target_team.slice(1).map(charName).join(" · ")}
+                              </div>
+                            </div>
+                          </div>
+                          {"reasoning" in a && a.reasoning && (
+                            <div className="px-3 pb-2 text-[11px] font-mono text-muted-foreground/80 italic border-t border-border/50 pt-2">
+                              {String(a.reasoning)}
+                            </div>
+                          )}
                         </div>
-                        <div className="p-3 grid grid-cols-2 gap-4">
-                          <div className="space-y-1">
-                            <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">
-                              My Squad
-                            </div>
-                            <div className="font-bold text-primary text-sm">
-                              {charName(a.my_leader ?? a.my_team[0] ?? "")}
-                            </div>
-                            <div className="text-xs text-muted-foreground font-mono leading-relaxed">
-                              {a.my_team.slice(1).map(charName).join(" · ")}
-                            </div>
-                          </div>
-                          <div className="space-y-1 text-right">
-                            <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">
-                              Target
-                            </div>
-                            <div className="font-bold text-destructive text-sm">
-                              {charName(a.target_leader ?? a.target_team[0] ?? "")}
-                            </div>
-                            <div className="text-xs text-muted-foreground font-mono leading-relaxed">
-                              {a.target_team.slice(1).map(charName).join(" · ")}
-                            </div>
-                          </div>
-                        </div>
-                        {"reasoning" in a && a.reasoning && (
-                          <div className="px-3 pb-2 text-[11px] font-mono text-muted-foreground/80 italic border-t border-border/50 pt-2">
-                            {String(a.reasoning)}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </CardContent>
               </Card>
 
-              {/* Predicted rear guard */}
+              {/* Predicted hidden zones */}
               {plan.predicted_back_wall && plan.predicted_back_wall.length > 0 && (
                 <Card className="border-primary/20">
                   <CardHeader>
                     <CardTitle className="font-mono uppercase text-primary text-sm">
-                      Predicted Rear Guard (W3)
+                      Hidden Zone Intelligence
                     </CardTitle>
                     <p className="text-xs text-muted-foreground font-mono">
-                      Estimated teams based on opponent's remaining roster. Confidence shown per team.
+                      Predicted teams for zones you haven't scouted yet, based on opponent's remaining roster. Confidence shown per team.
                     </p>
                   </CardHeader>
                   <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -413,8 +486,8 @@ export default function Attack() {
                   Awaiting Recon Data
                 </h3>
                 <p className="text-xs text-muted-foreground/70 max-w-sm mx-auto">
-                  Enter enemy visible teams on the left (Front + Middle walls), then click Generate.
-                  Add your defense lineup first so those units are excluded from your offense pool.
+                  Enter enemy visible teams on the left using the zone selectors (Top W1/W2, Bot W1/W2), then click <strong>Generate Assault Plan</strong>.
+                  Optionally, add your defense lineup first so those units are excluded from your offense pool.
                 </p>
               </div>
             </div>
