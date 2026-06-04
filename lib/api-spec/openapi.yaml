@@ -3,13 +3,15 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: GAC Advisor API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: gac
+    description: Grand Arena Championships operations
 paths:
   /healthz:
     get:
@@ -24,6 +26,137 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /gac/player/{allyCode}:
+    get:
+      operationId: getPlayerProfile
+      tags: [gac]
+      summary: Get player roster and profile from swgoh.gg
+      parameters:
+        - name: allyCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Player profile with full roster
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerProfile"
+        "404":
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "502":
+          description: swgoh.gg unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /gac/player/{allyCode}/history:
+    get:
+      operationId: getPlayerHistory
+      tags: [gac]
+      summary: Get player GAC history from swgoh.gg
+      parameters:
+        - name: allyCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of recent GAC rounds
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GacRound"
+        "404":
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /gac/counters:
+    get:
+      operationId: getCounters
+      tags: [gac]
+      summary: Get GAC counter data from swgoh.gg
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [3v3, 5v5]
+      responses:
+        "200":
+          description: List of counter matchup entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CounterEntry"
+
+  /gac/matchup:
+    post:
+      operationId: analyzeMatchup
+      tags: [gac]
+      summary: Analyze a matchup — win probability, defense suggestions, Thrawn commentary
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MatchupRequest"
+      responses:
+        "200":
+          description: Full matchup analysis with Thrawn narration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MatchupResult"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /gac/attack:
+    post:
+      operationId: planAttack
+      tags: [gac]
+      summary: Generate optimal attack plan given visible defense teams
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttackRequest"
+      responses:
+        "200":
+          description: Attack plan with assignments and Thrawn commentary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttackPlan"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +167,291 @@ components:
       required:
         - status
 
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    Character:
+      type: object
+      required: [base_id, name, gear_level, relic_tier, power]
+      properties:
+        base_id:
+          type: string
+        name:
+          type: string
+        gear_level:
+          type: integer
+        relic_tier:
+          type: integer
+        power:
+          type: integer
+        omicrons:
+          type: array
+          items:
+            type: string
+        image_url:
+          type: ["string", "null"]
+
+    Datacron:
+      type: object
+      required: [id, level]
+      properties:
+        id:
+          type: integer
+        level:
+          type: integer
+        description:
+          type: ["string", "null"]
+        affinity:
+          type: ["string", "null"]
+
+    PlayerProfile:
+      type: object
+      required: [ally_code, name, galactic_power, characters]
+      properties:
+        ally_code:
+          type: string
+        name:
+          type: string
+        galactic_power:
+          type: integer
+        characters:
+          type: array
+          items:
+            $ref: "#/components/schemas/Character"
+        datacrons:
+          type: array
+          items:
+            $ref: "#/components/schemas/Datacron"
+        portrait_image:
+          type: ["string", "null"]
+
+    GacTeam:
+      type: object
+      required: [characters]
+      properties:
+        characters:
+          type: array
+          items:
+            type: string
+        leader:
+          type: ["string", "null"]
+
+    GacRound:
+      type: object
+      required: [event_id, opponent_name, result, format]
+      properties:
+        event_id:
+          type: string
+        opponent_name:
+          type: string
+        result:
+          type: string
+          enum: [win, loss, unknown]
+        format:
+          type: string
+          enum: [3v3, 5v5]
+        my_defense_teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/GacTeam"
+        opponent_defense_teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/GacTeam"
+        my_offense_teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/GacTeam"
+        opponent_offense_teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/GacTeam"
+
+    CounterEntry:
+      type: object
+      required: [defense_team, offense_team, win_rate, sample_size]
+      properties:
+        defense_team:
+          type: array
+          items:
+            type: string
+        defense_leader:
+          type: ["string", "null"]
+        offense_team:
+          type: array
+          items:
+            type: string
+        offense_leader:
+          type: ["string", "null"]
+        win_rate:
+          type: number
+        avg_banners:
+          type: ["number", "null"]
+        sample_size:
+          type: integer
+
+    MatchupRequest:
+      type: object
+      required: [my_ally_code, opponent_ally_code, format]
+      properties:
+        my_ally_code:
+          type: string
+        opponent_ally_code:
+          type: string
+        format:
+          type: string
+          enum: [3v3, 5v5]
+
+    DefenseSuggestion:
+      type: object
+      required: [characters, reason, estimated_difficulty]
+      properties:
+        characters:
+          type: array
+          items:
+            type: string
+        leader:
+          type: ["string", "null"]
+        reason:
+          type: string
+        estimated_difficulty:
+          type: number
+
+    PredictedTeam:
+      type: object
+      required: [characters, confidence, wall]
+      properties:
+        characters:
+          type: array
+          items:
+            type: string
+        leader:
+          type: ["string", "null"]
+        confidence:
+          type: number
+        wall:
+          type: integer
+
+    DefensePatternAnalysis:
+      type: object
+      required: [consistency_score, always_uses, sometimes_uses]
+      properties:
+        consistency_score:
+          type: number
+        always_uses:
+          type: array
+          items:
+            type: string
+        sometimes_uses:
+          type: array
+          items:
+            type: string
+
+    MatchupResult:
+      type: object
+      required: [win_probability, my_suggested_defense, opponent_offense_patterns, defense_pattern, thrawn_commentary]
+      properties:
+        win_probability:
+          type: number
+        my_suggested_defense:
+          type: array
+          items:
+            $ref: "#/components/schemas/DefenseSuggestion"
+        opponent_offense_patterns:
+          type: array
+          items:
+            type: string
+        defense_pattern:
+          $ref: "#/components/schemas/DefensePatternAnalysis"
+        thrawn_commentary:
+          type: string
+        format:
+          type: string
+          enum: [3v3, 5v5]
+
+    AttackAssignment:
+      type: object
+      required: [my_team, target_team, win_rate, avg_banners, target_wall]
+      properties:
+        my_team:
+          type: array
+          items:
+            type: string
+        my_leader:
+          type: ["string", "null"]
+        target_team:
+          type: array
+          items:
+            type: string
+        target_leader:
+          type: ["string", "null"]
+        target_wall:
+          type: integer
+        win_rate:
+          type: number
+        avg_banners:
+          type: number
+        omicron_warning:
+          type: ["string", "null"]
+        is_omicron_dependent:
+          type: boolean
+        sample_size:
+          type: integer
+
+    VisibleTeam:
+      type: object
+      required: [characters, wall]
+      properties:
+        characters:
+          type: array
+          items:
+            type: string
+        leader:
+          type: ["string", "null"]
+        wall:
+          type: integer
+
+    AttackRequest:
+      type: object
+      required: [my_ally_code, opponent_ally_code, format, visible_teams]
+      properties:
+        my_ally_code:
+          type: string
+        opponent_ally_code:
+          type: string
+        format:
+          type: string
+          enum: [3v3, 5v5]
+        visible_teams:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisibleTeam"
+        my_placed_defense:
+          type: array
+          items:
+            $ref: "#/components/schemas/VisibleTeam"
+
+    AttackPlan:
+      type: object
+      required: [assignments, predicted_back_wall, overall_win_probability, thrawn_commentary]
+      properties:
+        assignments:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttackAssignment"
+        predicted_back_wall:
+          type: array
+          items:
+            $ref: "#/components/schemas/PredictedTeam"
+        overall_win_probability:
+          type: number
+        thrawn_commentary:
+          type: string
+        omicron_warnings:
+          type: array
+          items:
+            type: string
