@@ -34,7 +34,7 @@ export function ThrawnCommentary({ text, isLoading }: ThrawnCommentaryProps) {
       <div className="relative shrink-0">
         <div className="w-16 h-16 rounded-md overflow-hidden border-2 border-primary/50">
           <img 
-            src="https://game-assets.swgoh.gg/textures/tex.charportrait_grandadmiralthrawn.png" 
+            src="https://game-assets.swgoh.gg/textures/tex.vanity_thrawn.png" 
             alt="Grand Admiral Thrawn"
             className="w-full h-full object-cover"
           />

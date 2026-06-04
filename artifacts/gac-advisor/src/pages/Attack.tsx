@@ -4,6 +4,7 @@ import { useGacStore } from "@/store/gac-store";
 import { usePlanAttack, useGetPlayerProfile } from "@workspace/api-client-react";
 import { ThrawnCommentary } from "@/components/ThrawnCommentary";
 import { TeamBuilder } from "@/components/TeamBuilder";
+import { CharPortrait, TeamPortraitStrip } from "@/components/CharPortrait";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +50,7 @@ export default function Attack() {
   const plan = planMutation.data ?? attackPlan;
   const isPlanning = planMutation.isPending;
 
-  // Resolve base_id → character name from both rosters
+  // Resolve base_id → character name + image from both rosters
   const charNameMap = useMemo(() => {
     const map = new Map<string, string>();
     myProfile?.characters.forEach((c) => map.set(c.base_id, c.name));
@@ -57,6 +58,13 @@ export default function Attack() {
     return map;
   }, [myProfile, opponentProfile]);
   const charName = (id: string) => charNameMap.get(id) ?? id;
+
+  const charPortraitMap = useMemo(() => {
+    const map = new Map<string, { name: string; imageUrl: string | null }>();
+    myProfile?.characters.forEach((c) => map.set(c.base_id, { name: c.name, imageUrl: c.image_url ?? null }));
+    opponentProfile?.characters.forEach((c) => map.set(c.base_id, { name: c.name, imageUrl: c.image_url ?? null }));
+    return map;
+  }, [myProfile, opponentProfile]);
 
   const toPercent = (v: number) => (v <= 1 ? Math.round(v * 100) : Math.round(v));
 
@@ -177,19 +185,22 @@ export default function Attack() {
                   {myDefenseTeams.map((team, idx) => (
                     <div
                       key={idx}
-                      className="flex justify-between items-start p-2 bg-secondary/20 rounded border border-border text-xs font-mono"
+                      className="flex justify-between items-center p-2 bg-secondary/20 rounded border border-border text-xs font-mono gap-2"
                     >
-                      <div className="space-y-0.5">
-                        <span className="text-primary font-bold">
-                          {charName(team.leader ?? team.characters[0] ?? "")}
-                        </span>
-                        <div className="text-muted-foreground text-[10px]">
-                          {team.characters.slice(1).map(charName).join(" · ")}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <TeamPortraitStrip characterIds={team.characters} charMap={charPortraitMap} />
+                        <div className="min-w-0">
+                          <span className="text-primary font-bold truncate block">
+                            {charName(team.leader ?? team.characters[0] ?? "")}
+                          </span>
+                          <div className="text-muted-foreground text-[10px] truncate">
+                            {team.characters.slice(1).map(charName).join(" · ")}
+                          </div>
                         </div>
                       </div>
                       <button
                         onClick={() => removeMyDefenseTeam(idx)}
-                        className="text-muted-foreground hover:text-destructive transition-colors ml-2 shrink-0"
+                        className="text-muted-foreground hover:text-destructive transition-colors shrink-0"
                       >
                         [×]
                       </button>
@@ -244,24 +255,27 @@ export default function Attack() {
                           return (
                             <div
                               key={idx}
-                              className="flex justify-between items-start p-1.5 bg-secondary/20 rounded border border-border text-xs font-mono mb-1"
+                              className="flex justify-between items-center p-1.5 bg-secondary/20 rounded border border-border text-xs font-mono mb-1 gap-2"
                             >
-                              <div className="space-y-0.5">
-                                <div className="flex items-center gap-1.5">
-                                  <Badge variant="outline" className="text-[9px] font-mono px-1 py-0 h-4 border-primary/30 text-primary">
-                                    {wallLabel(team.wall)}
-                                  </Badge>
-                                  <span className="text-destructive font-bold">
-                                    {charName(team.leader ?? team.characters[0] ?? "")}
-                                  </span>
-                                </div>
-                                <div className="text-muted-foreground text-[10px]">
-                                  {team.characters.slice(1).map(charName).join(" · ")}
+                              <div className="flex items-center gap-2 min-w-0">
+                                <TeamPortraitStrip characterIds={team.characters} charMap={charPortraitMap} />
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <Badge variant="outline" className="text-[9px] font-mono px-1 py-0 h-4 border-primary/30 text-primary shrink-0">
+                                      {wallLabel(team.wall)}
+                                    </Badge>
+                                    <span className="text-destructive font-bold truncate">
+                                      {charName(team.leader ?? team.characters[0] ?? "")}
+                                    </span>
+                                  </div>
+                                  <div className="text-muted-foreground text-[10px] truncate">
+                                    {team.characters.slice(1).map(charName).join(" · ")}
+                                  </div>
                                 </div>
                               </div>
                               <button
                                 onClick={() => removeVisibleTeam(globalIdx)}
-                                className="text-muted-foreground hover:text-destructive transition-colors ml-2 shrink-0"
+                                className="text-muted-foreground hover:text-destructive transition-colors shrink-0"
                               >
                                 [×]
                               </button>
@@ -408,26 +422,50 @@ export default function Attack() {
                             </div>
                           </div>
                           <div className="p-3 grid grid-cols-2 gap-4">
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">
                                 My Squad
                               </div>
-                              <div className="font-bold text-primary text-sm">
-                                {charName(a.my_leader ?? a.my_team[0] ?? "")}
+                              <div className="flex items-center gap-2">
+                                <CharPortrait
+                                  imageUrl={charPortraitMap.get(a.my_leader ?? a.my_team[0] ?? "")?.imageUrl ?? null}
+                                  name={charName(a.my_leader ?? a.my_team[0] ?? "")}
+                                  size="md"
+                                  className="border-primary/50"
+                                />
+                                <div>
+                                  <div className="font-bold text-primary text-sm leading-tight">
+                                    {charName(a.my_leader ?? a.my_team[0] ?? "")}
+                                  </div>
+                                  <div className="text-[10px] text-muted-foreground font-mono leading-relaxed">
+                                    {a.my_team.slice(1).map(charName).join(" · ")}
+                                  </div>
+                                </div>
                               </div>
-                              <div className="text-xs text-muted-foreground font-mono leading-relaxed">
-                                {a.my_team.slice(1).map(charName).join(" · ")}
-                              </div>
+                              <TeamPortraitStrip characterIds={a.my_team.slice(1)} charMap={charPortraitMap} />
                             </div>
-                            <div className="space-y-1 text-right">
+                            <div className="space-y-1.5 text-right">
                               <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-mono">
                                 Target
                               </div>
-                              <div className="font-bold text-destructive text-sm">
-                                {charName(a.target_leader ?? a.target_team[0] ?? "")}
+                              <div className="flex items-center justify-end gap-2">
+                                <div>
+                                  <div className="font-bold text-destructive text-sm leading-tight">
+                                    {charName(a.target_leader ?? a.target_team[0] ?? "")}
+                                  </div>
+                                  <div className="text-[10px] text-muted-foreground font-mono leading-relaxed">
+                                    {a.target_team.slice(1).map(charName).join(" · ")}
+                                  </div>
+                                </div>
+                                <CharPortrait
+                                  imageUrl={charPortraitMap.get(a.target_leader ?? a.target_team[0] ?? "")?.imageUrl ?? null}
+                                  name={charName(a.target_leader ?? a.target_team[0] ?? "")}
+                                  size="md"
+                                  className="border-destructive/50"
+                                />
                               </div>
-                              <div className="text-xs text-muted-foreground font-mono leading-relaxed">
-                                {a.target_team.slice(1).map(charName).join(" · ")}
+                              <div className="flex justify-end">
+                                <TeamPortraitStrip characterIds={a.target_team.slice(1)} charMap={charPortraitMap} />
                               </div>
                             </div>
                           </div>

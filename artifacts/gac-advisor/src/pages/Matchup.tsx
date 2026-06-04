@@ -5,6 +5,7 @@ import { useAnalyzeMatchup, useGetPlayerProfile, useGetPlayerHistory } from "@wo
 import { ThrawnCommentary } from "@/components/ThrawnCommentary";
 import { WinProbability } from "@/components/WinProbability";
 import { PlayerCard } from "@/components/PlayerCard";
+import { CharPortrait } from "@/components/CharPortrait";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,8 @@ export default function Matchup() {
   const [_, setLocation] = useLocation();
   const { myAllyCode, opponentAllyCode, format } = useGacStore();
   const triggeredRef = useRef(false);
+  const charImageUrl = (base_id: string) =>
+    `https://game-assets.swgoh.gg/textures/tex.charportrait_${base_id.toLowerCase()}.png`;
 
   const { data: myProfile, isLoading: myLoading } = useGetPlayerProfile(myAllyCode);
   const { data: opponentProfile, isLoading: opponentLoading } = useGetPlayerProfile(opponentAllyCode);
@@ -180,9 +183,17 @@ export default function Matchup() {
                 ) : (
                   result.my_suggested_defense.map((def, idx) => (
                     <div key={idx} className="bg-secondary/30 p-3 rounded border border-border">
-                      <div className="flex justify-between items-start mb-1.5">
-                        <div className="font-bold text-sm font-mono truncate">
-                          {def.leader ?? def.characters[0]}
+                      <div className="flex justify-between items-start mb-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CharPortrait
+                            imageUrl={charImageUrl(def.leader ?? def.characters[0] ?? "")}
+                            name={def.leader ?? def.characters[0] ?? ""}
+                            size="md"
+                            className="border-primary/50 shrink-0"
+                          />
+                          <div className="font-bold text-sm font-mono truncate">
+                            {def.leader ?? def.characters[0]}
+                          </div>
                         </div>
                         <Badge variant="outline" className="font-mono text-xs shrink-0 ml-2">
                           {toPercent(def.estimated_difficulty)}% tough
@@ -191,11 +202,16 @@ export default function Matchup() {
                       <div className="text-xs text-muted-foreground font-mono mb-2 leading-relaxed">
                         {def.reason}
                       </div>
-                      <div className="flex gap-1 flex-wrap">
+                      <div className="flex items-center gap-1 flex-wrap">
                         {def.characters.map((char, cIdx) => (
-                          <Badge key={cIdx} variant="secondary" className="text-[10px] font-mono">
-                            {char}
-                          </Badge>
+                          <div key={cIdx} className="flex items-center gap-1">
+                            <CharPortrait
+                              imageUrl={charImageUrl(char)}
+                              name={char}
+                              size="xs"
+                            />
+                            <span className="text-[10px] font-mono text-muted-foreground">{char}</span>
+                          </div>
                         ))}
                       </div>
                     </div>

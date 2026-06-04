@@ -3,6 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
+import { CharPortrait } from "@/components/CharPortrait";
 import type { Character, VisibleTeam } from "@workspace/api-client-react";
 import { getMetaTeammateKeywords } from "@/lib/meta-squads";
 
@@ -200,14 +201,15 @@ export function TeamBuilder({
                 return (
                   <button
                     key={char.base_id}
-                    className={`w-full text-left px-2 py-1.5 rounded text-sm font-mono flex justify-between items-center gap-2 transition-colors ${
+                    className={`w-full text-left px-2 py-1 rounded text-sm font-mono flex items-center gap-2 transition-colors ${
                       isSuggested
                         ? "bg-primary/10 hover:bg-primary/20 border border-primary/20"
                         : "hover:bg-secondary"
                     }`}
                     onClick={() => handleAddChar(char)}
                   >
-                    <span className="truncate flex items-center gap-1.5">
+                    <CharPortrait imageUrl={char.image_url} name={char.name} size="xs" />
+                    <span className="truncate flex items-center gap-1.5 flex-1">
                       {isSuggested && <span className="text-primary text-[10px]">★</span>}
                       {char.name}
                       {char.is_galactic_legend && (
