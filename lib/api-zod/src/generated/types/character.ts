@@ -12,6 +12,7 @@ export interface Character {
   gear_level: number;
   relic_tier: number;
   power: number;
+  is_galactic_legend?: boolean;
   omicrons?: string[];
   /** @nullable */
   image_url?: string | null;

@@ -15,7 +15,7 @@ import {
   estimateWinProbability,
   extractOpponentOffensePatterns,
 } from "./analysis";
-import { generateThrawnCommentary } from "./thrawn";
+import { generateThrawnCommentary, generateGPTAttackPlan } from "./thrawn";
 
 const router: IRouter = Router();
 
@@ -156,78 +156,92 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
       fetchPlayerProfile(opponent_ally_code),
     ]);
 
-    const [opponentHistory, counters] = await Promise.all([
-      fetchPlayerHistory(opponent_ally_code),
-      fetchCounters(fmt),
-    ]);
+    // ── Roster available for offense (exclude defense placements) ──────────
+    const placedDefenseIds = new Set((my_placed_defense ?? []).flatMap((t) => t.characters));
+    const myAvailableChars = myProfile.characters.filter(
+      (c) => !placedDefenseIds.has(c.base_id)
+    );
 
-    const defensePattern = analyzeDefensePattern(opponentHistory, fmt);
+    // ── Only plan vs visible W1+W2 teams (W3 rear is uncharted) ───────────
+    const planTargets = (visible_teams ?? []).filter((t) => t.wall <= 2);
 
-    const visibleNorm = (visible_teams ?? []).map((t) => ({
-      characters: t.characters,
+    // ── Build indexed roster for GPT (names needed for prompt quality) ─────
+    const indexedRoster = myAvailableChars.map((c, i) => ({
+      index: i + 1,
+      base_id: c.base_id,
+      name: c.name,
+      relic_tier: c.relic_tier,
+      is_galactic_legend: c.is_galactic_legend,
+    }));
+
+    // ── Resolve target character names from opponent profile ───────────────
+    const oppCharNames = new Map(opponentProfile.characters.map((c) => [c.base_id, c.name]));
+    const resolvedTargets = planTargets.map((t) => ({
+      characters: t.characters.map((id) => ({ base_id: id, name: oppCharNames.get(id) ?? id })),
+      leader_name: t.leader ? (oppCharNames.get(t.leader) ?? t.leader) : null,
       wall: t.wall,
     }));
 
-    const predictedBackWall = predictBackWall(
-      opponentProfile, visibleNorm, opponentHistory, fmt, defensePattern
-    );
+    // ── Generate assignments: GPT first, algorithmic fallback ─────────────
+    const teamSize = fmt === "3v3" ? 3 : 5;
+    let assignments: Array<{
+      my_team: string[];
+      my_leader: string | null;
+      target_team: string[];
+      target_leader: string | null;
+      target_wall: number;
+      win_rate: number;
+      avg_banners: number;
+      omicron_warning: null;
+      is_omicron_dependent: boolean;
+      sample_size: number;
+      reasoning: string;
+    }> = [];
 
-    const allTargetTeams = [
-      ...visibleNorm.map((t) => ({ characters: t.characters, leader: t.characters[0] ?? null, wall: t.wall })),
-      ...predictedBackWall.map((p) => ({ characters: p.characters, leader: p.leader, wall: p.wall })),
-    ];
-
-    // Remove placed defense chars from my available roster
-    const placedDefenseIds = new Set((my_placed_defense ?? []).flatMap((t) => t.characters));
-    const myAvailable = {
-      ...myProfile,
-      characters: myProfile.characters.filter((c) => !placedDefenseIds.has(c.base_id)),
-    };
-
-    const usedOffenseTeams = new Set<string>();
-    const assignments = [];
-    const omicronWarnings: string[] = [];
-
-    for (const target of allTargetTeams) {
-      const counter = findBestCounter(target.characters, myAvailable, counters, usedOffenseTeams);
-      if (counter) {
-        const key = [...counter.offense_team].sort().join("|");
-        usedOffenseTeams.add(key);
-        if (counter.omicron_warning) omicronWarnings.push(counter.omicron_warning);
-        assignments.push({
-          my_team: counter.offense_team,
-          my_leader: counter.offense_leader,
-          target_team: target.characters,
-          target_leader: target.leader,
-          target_wall: target.wall,
-          win_rate: counter.win_rate,
-          avg_banners: counter.avg_banners,
-          omicron_warning: counter.omicron_warning,
-          is_omicron_dependent: counter.is_omicron_dependent,
-          sample_size: counter.sample_size,
+    if (resolvedTargets.length > 0 && indexedRoster.length > 0) {
+      try {
+        const gptResult = await generateGPTAttackPlan({
+          myRoster: indexedRoster,
+          visibleTeams: resolvedTargets,
+          format: fmt,
         });
-      } else {
-        // No counter data — use top GP teams from my roster
-        const teamSize = fmt === "3v3" ? 3 : 5;
-        const usedIds = new Set([...usedOffenseTeams].join("|").split("|").filter(Boolean));
-        const myTopAvailable = myAvailable.characters
-          .filter((c) => !usedIds.has(c.base_id))
-          .slice(0, teamSize);
+        assignments = gptResult.map((a) => ({
+          ...a,
+          omicron_warning: null,
+          is_omicron_dependent: false,
+          sample_size: 0,
+        }));
+      } catch (gptErr) {
+        req.log.warn({ err: gptErr }, "GPT attack plan failed — using algorithmic fallback");
+      }
 
-        if (myTopAvailable.length > 0) {
-          const key = myTopAvailable.map((c) => c.base_id).sort().join("|");
-          usedOffenseTeams.add(key);
+      // Algorithmic fallback: GP-ranked, GL-exclusive teams
+      if (assignments.length === 0) {
+        const usedIds = new Set<string>();
+        for (const target of resolvedTargets) {
+          let hasGL = false;
+          const team = [];
+          for (const c of myAvailableChars) {
+            if (team.length >= teamSize) break;
+            if (usedIds.has(c.base_id)) continue;
+            if (c.is_galactic_legend && hasGL) continue;
+            if (c.is_galactic_legend) hasGL = true;
+            team.push(c);
+          }
+          team.forEach((c) => usedIds.add(c.base_id));
           assignments.push({
-            my_team: myTopAvailable.map((c) => c.base_id),
-            my_leader: myTopAvailable[0]?.base_id ?? null,
-            target_team: target.characters,
-            target_leader: target.leader,
+            my_team: team.map((c) => c.base_id),
+            my_leader: team[0]?.base_id ?? null,
+            target_team: target.characters.map((c) => c.base_id),
+            target_leader: target.characters[0]?.base_id ?? null,
             target_wall: target.wall,
             win_rate: 0.5,
             avg_banners: 60,
             omicron_warning: null,
             is_omicron_dependent: false,
             sample_size: 0,
+            reasoning:
+              "GP-ranked fallback (AI plan unavailable). GL exclusivity enforced manually.",
           });
         }
       }
@@ -240,11 +254,19 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
           ) / 100
         : 0.5;
 
+    // ── Predicted rear guard (from remaining opponent roster) ──────────────
+    const [opponentHistory] = await Promise.all([fetchPlayerHistory(opponent_ally_code)]);
+    const defensePattern = analyzeDefensePattern(opponentHistory, fmt);
+    const visibleNorm = (visible_teams ?? []).map((t) => ({ characters: t.characters, wall: t.wall }));
+    const predictedBackWall = predictBackWall(
+      opponentProfile, visibleNorm, opponentHistory, fmt, defensePattern
+    );
+
     const thrawnCommentary = await generateThrawnCommentary({
       type: "attack_plan",
       overallWinProbability,
       assignmentsCount: assignments.length,
-      omicronWarnings,
+      omicronWarnings: [],
       predictedBackWall: predictedBackWall.length > 0,
     });
 
@@ -253,7 +275,7 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
       predicted_back_wall: predictedBackWall,
       overall_win_probability: overallWinProbability,
       thrawn_commentary: thrawnCommentary,
-      omicron_warnings: omicronWarnings,
+      omicron_warnings: [],
     });
   } catch (err: unknown) {
     const e = err as { status?: number; message?: string };

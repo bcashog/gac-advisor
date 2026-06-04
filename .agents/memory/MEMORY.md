@@ -1,0 +1,2 @@
+- [swgoh.gg API quirks](swgoh-api-quirks.md) — curl required for Cloudflare bypass; relic_tier offset by 2 (12=R10); no public GAC history endpoint
+- [GAC store design](gac-store-design.md) — Zustand persist store holds ally codes, visibleTeams, myDefenseTeams, attackPlan; ally code change auto-clears attack state

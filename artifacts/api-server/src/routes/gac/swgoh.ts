@@ -203,11 +203,16 @@ export async function fetchPlayerProfile(allyCode: string): Promise<PlayerProfil
         .filter((a) => a.is_omicron && a.has_omicron_learned)
         .map((a) => a.id);
 
+      // swgoh.gg relic_tier is offset by 2:
+      //   0 = below G13, 1 = G13 (relic unlocked), 2 = R1, 3 = R2 … 12 = R10
+      const rawRelic = u.data.relic_tier ?? 0;
+      const displayRelic = rawRelic >= 2 ? rawRelic - 2 : 0;
+
       return {
         base_id: u.data.base_id,
         name: u.data.name,
         gear_level: u.data.gear_level,
-        relic_tier: u.data.relic_tier ?? 0,
+        relic_tier: displayRelic,
         power: u.data.power,
         omicrons: allOmicrons,
         learned_omicrons: learnedOmicrons,

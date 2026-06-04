@@ -188,6 +188,8 @@ components:
           type: integer
         power:
           type: integer
+        is_galactic_legend:
+          type: boolean
         omicrons:
           type: array
           items:
@@ -401,6 +403,8 @@ components:
           type: boolean
         sample_size:
           type: integer
+        reasoning:
+          type: string
 
     VisibleTeam:
       type: object

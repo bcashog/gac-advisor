@@ -20,4 +20,5 @@ export interface AttackAssignment {
   omicron_warning?: string | null;
   is_omicron_dependent?: boolean;
   sample_size?: number;
+  reasoning?: string;
 }

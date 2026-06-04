@@ -34,6 +34,7 @@ export const GetPlayerProfileResponse = zod.object({
   "gear_level": zod.number(),
   "relic_tier": zod.number(),
   "power": zod.number(),
+  "is_galactic_legend": zod.boolean().optional(),
   "omicrons": zod.array(zod.string()).optional(),
   "image_url": zod.string().nullish()
 })),
@@ -156,7 +157,8 @@ export const PlanAttackResponse = zod.object({
   "avg_banners": zod.number(),
   "omicron_warning": zod.string().nullish(),
   "is_omicron_dependent": zod.boolean().optional(),
-  "sample_size": zod.number().optional()
+  "sample_size": zod.number().optional(),
+  "reasoning": zod.string().optional()
 })),
   "predicted_back_wall": zod.array(zod.object({
   "characters": zod.array(zod.string()),

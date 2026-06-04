@@ -43,14 +43,11 @@ export async function generateThrawnCommentary(context: ThrawnContext): Promise<
       (context.myGLCount ?? 0) > 0 || (context.oppGLCount ?? 0) > 0
         ? `You field ${context.myGLCount} Galactic Legend(s) vs their ${context.oppGLCount}.`
         : "";
-    const noHistory = context.noHistoryData
-      ? "No prior GAC history is available for this opponent — assessment based on roster strength alone."
-      : "";
 
     prompt = `Analyze this GAC matchup:
 - Calculated victory probability: ${winPct}%
 - ${gpStr}. ${glStr}
-- ${noHistory || `Opponent offense patterns identified: ${context.topOffensePatterns?.slice(0, 3).join(", ") || "none on record"}`}
+- No prior GAC history data available — assessment based on roster strength alone.
 - I have prepared ${context.defenseSuggestionsCount} defensive formation recommendations
 
 Deliver a strategic assessment, acknowledge the win probability with precision, and counsel the Commander on their approach.`;
@@ -62,17 +59,15 @@ Deliver a strategic assessment, acknowledge the win probability with precision, 
 
     prompt = `Attack plan complete:
 - Projected victory probability across all assignments: ${winPct}%
-- ${context.assignmentsCount} attack assignments have been mapped
-- ${context.predictedBackWall ? "The enemy's concealed rear defense has been predicted from their roster" : "The enemy rear remains uncharted — assignments cover known positions only"}
+- ${context.assignmentsCount} attack assignments mapped for the visible walls
 - Omicron-dependent matchups requiring attention: ${warnings}
 
-Deliver a confident attack briefing. If there are omicron warnings, note the risk with characteristic precision.`;
+Deliver a confident attack briefing. Note that the plan covers only revealed walls.`;
   }
 
   if (context.type === "defense_setup") {
     prompt = `Defense placement phase:
 - ${context.defenseSuggestionsCount} formations recommended
-- Opponent GAC history consistency: ${Math.round((context.consistencyScore ?? 0) * 100)}%
 
 Counsel the Commander on defensive philosophy against this specific adversary.`;
   }
@@ -109,7 +104,166 @@ function fallbackCommentary(context: ThrawnContext): string {
     }
   }
   if (context.type === "attack_plan") {
-    return `The assault plan is finalized, Commander. A ${winPct}% projected success rate across all assignments. Execute with discipline — hesitation costs banners, and banners win wars. Study each counter before committing.`;
+    return `The assault plan is finalized, Commander. A ${winPct}% projected success rate across all assignments. Execute with discipline — hesitation costs banners, and banners win wars.`;
   }
-  return `Commander, your defensive formations have been selected to counter this adversary's known tendencies. Deploy with confidence. An enemy who cannot clear your defense is an enemy already half-defeated.`;
+  return `Commander, your defensive formations have been selected to counter this adversary's known tendencies. Deploy with confidence.`;
+}
+
+// ─── GPT Attack Plan ─────────────────────────────────────────────────────────
+
+export interface GPTAssignment {
+  my_team: string[];
+  my_leader: string | null;
+  target_team: string[];
+  target_leader: string | null;
+  target_wall: number;
+  win_rate: number;
+  avg_banners: number;
+  reasoning: string;
+}
+
+interface IndexedChar {
+  index: number;
+  base_id: string;
+  name: string;
+  relic_tier: number;
+  is_galactic_legend: boolean;
+}
+
+interface ResolvedTarget {
+  characters: Array<{ base_id: string; name: string }>;
+  leader_name: string | null;
+  wall: number;
+}
+
+export async function generateGPTAttackPlan(params: {
+  myRoster: IndexedChar[];
+  visibleTeams: ResolvedTarget[];
+  format: "3v3" | "5v5";
+}): Promise<GPTAssignment[]> {
+  const { myRoster, visibleTeams, format } = params;
+  const teamSize = format === "3v3" ? 3 : 5;
+
+  const rosterLines = myRoster
+    .map((c) => {
+      const gl = c.is_galactic_legend ? " [GALACTIC LEGEND — cannot share team with another GL]" : "";
+      const tier = c.relic_tier > 0 ? `R${c.relic_tier}` : `G${c.relic_tier ?? "?"}`;
+      return `[${c.index}] ${c.name} (${tier})${gl}`;
+    })
+    .join("\n");
+
+  const targetLines = visibleTeams
+    .map((t, i) => {
+      const wallLabel = t.wall === 1 ? "Front Wall (W1)" : t.wall === 2 ? "Middle Wall (W2)" : `Wall ${t.wall}`;
+      const chars = t.characters.map((c) => c.name).join(", ");
+      const lead = t.leader_name ? ` | Leader: ${t.leader_name}` : "";
+      return `Target ${String.fromCharCode(65 + i)} — ${wallLabel}${lead}: ${chars}`;
+    })
+    .join("\n");
+
+  const prompt = `You are an expert SWGOH Grand Arena Championships strategist. Generate the optimal attack plan.
+
+MY AVAILABLE OFFENSE ROSTER (use roster numbers in your response — these characters are NOT on defense):
+${rosterLines}
+
+OPPONENT VISIBLE DEFENSE TEAMS:
+${targetLines}
+
+CRITICAL RULES (game engine rules — violations will break the plan):
+1. GALACTIC LEGENDS CANNOT BE ON THE SAME TEAM — this is an absolute game rule. Each team may have at most ONE [GALACTIC LEGEND].
+2. Only use characters from MY ROSTER above, referenced by their [number].
+3. Each team must have exactly ${teamSize} characters.
+4. Each character can only appear ONCE across all teams (no reuse).
+5. Assign exactly one of my teams to counter each opponent team shown above.
+6. Use your knowledge of current SWGOH meta team compositions (e.g., Jabba leads with Krrsantan + Boushh Leia; SLKR leads with First Order; JMK leads with GAS/clones; etc.).
+
+Respond with valid JSON only — no other text:
+{
+  "assignments": [
+    {
+      "my_roster_numbers": [1, 5, 12, 18, 22],
+      "target_team_index": 0,
+      "win_rate": 0.72,
+      "avg_banners": 70,
+      "reasoning": "one-sentence explanation"
+    }
+  ]
+}
+
+win_rate: 0.0–1.0 float. avg_banners: integer 0–84. target_team_index: 0-based index matching the Target A/B/C above.`;
+
+  const response = await openai.chat.completions.create({
+    model: "gpt-4o-mini",
+    max_tokens: 1500,
+    response_format: { type: "json_object" },
+    messages: [
+      {
+        role: "system",
+        content: "You are a SWGOH GAC expert. Output only valid JSON matching the requested schema. Never put two Galactic Legends on the same team.",
+      },
+      { role: "user", content: prompt },
+    ],
+  });
+
+  const raw = response.choices[0]?.message?.content ?? "{}";
+  const parsed = JSON.parse(raw) as {
+    assignments?: Array<{
+      my_roster_numbers?: number[];
+      target_team_index?: number;
+      win_rate?: number;
+      avg_banners?: number;
+      reasoning?: string;
+    }>;
+  };
+
+  const usedRosterIndices = new Set<number>();
+  const assignments: GPTAssignment[] = [];
+
+  for (const a of parsed.assignments ?? []) {
+    const targetIdx = a.target_team_index ?? 0;
+    const target = visibleTeams[targetIdx];
+    if (!target) continue;
+
+    // Resolve roster numbers → characters, enforcing GL rule
+    const requestedNums = (a.my_roster_numbers ?? []);
+    let hasGL = false;
+    const teamChars: IndexedChar[] = [];
+
+    for (const num of requestedNums) {
+      if (usedRosterIndices.has(num)) continue;
+      const char = myRoster.find((r) => r.index === num);
+      if (!char) continue;
+      if (char.is_galactic_legend && hasGL) continue; // enforce GL rule
+      if (char.is_galactic_legend) hasGL = true;
+      teamChars.push(char);
+    }
+
+    // Pad team to full size if GPT short-changed us, still respecting GL rule
+    if (teamChars.length < teamSize) {
+      for (const c of myRoster) {
+        if (teamChars.length >= teamSize) break;
+        if (usedRosterIndices.has(c.index)) continue;
+        if (teamChars.some((t) => t.index === c.index)) continue;
+        if (c.is_galactic_legend && hasGL) continue;
+        if (c.is_galactic_legend) hasGL = true;
+        teamChars.push(c);
+      }
+    }
+
+    const finalTeam = teamChars.slice(0, teamSize);
+    finalTeam.forEach((c) => usedRosterIndices.add(c.index));
+
+    assignments.push({
+      my_team: finalTeam.map((c) => c.base_id),
+      my_leader: finalTeam[0]?.base_id ?? null,
+      target_team: target.characters.map((c) => c.base_id),
+      target_leader: target.characters[0]?.base_id ?? null,
+      target_wall: target.wall,
+      win_rate: Math.min(1, Math.max(0, a.win_rate ?? 0.5)),
+      avg_banners: Math.min(84, Math.max(0, Math.round(a.avg_banners ?? 60))),
+      reasoning: a.reasoning ?? "",
+    });
+  }
+
+  return assignments;
 }
