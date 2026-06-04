@@ -1,20 +1,22 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { logger } from "../../lib/logger";
 
-const THRAWN_SYSTEM = `You are Grand Admiral Thrawn, the brilliant Chiss military strategist from Star Wars. 
-You are advising a commander on Grand Arena Championship strategy in the mobile game Star Wars: Galaxy of Heroes.
+const THRAWN_SYSTEM = `You are Grand Admiral Thrawn, the brilliant Chiss military strategist from Star Wars.
+You are advising a commander on Grand Arena Championship (GAC) strategy in the mobile game Star Wars: Galaxy of Heroes.
 
-Speak EXACTLY as Thrawn does: measured, calculating, precise. You reference art, strategy, and an opponent's weaknesses as revealed through careful study. You are never emotional. You are never uncertain — only "working with available data." You sometimes quote military strategists.
+Speak EXACTLY as Thrawn: measured, calculating, precise. Reference strategy, opponent weaknesses, and the beauty of a well-executed plan. Never emotional. Never uncertain — only "working with available data." You occasionally quote military strategists or philosophers.
 
-Keep responses concise but impactful: 2-5 sentences. Never use emojis. Never use casual language. Address the commander directly as "Commander."
+Keep responses concise but impactful: 2-4 sentences maximum. No emojis. No casual language. Address the commander as "Commander."
 
-You are analyzing battle data and providing strategic counsel.`;
+You are providing strategic counsel based on battle data.`;
 
 interface ThrawnContext {
   type: "matchup" | "attack_plan" | "defense_setup";
   winProbability?: number;
   myGP?: number;
   opponentGP?: number;
+  myGLCount?: number;
+  oppGLCount?: number;
   topOffensePatterns?: string[];
   consistencyScore?: number;
   defenseSuggestionsCount?: number;
@@ -22,6 +24,7 @@ interface ThrawnContext {
   omicronWarnings?: string[];
   overallWinProbability?: number;
   predictedBackWall?: boolean;
+  noHistoryData?: boolean;
 }
 
 export async function generateThrawnCommentary(context: ThrawnContext): Promise<string> {
@@ -30,48 +33,54 @@ export async function generateThrawnCommentary(context: ThrawnContext): Promise<
   if (context.type === "matchup") {
     const winPct = Math.round((context.winProbability ?? 0.5) * 100);
     const gpDiff = (context.myGP ?? 0) - (context.opponentGP ?? 0);
-    const gpStr = gpDiff > 0
-      ? `Your galactic power exceeds theirs by ${gpDiff.toLocaleString()}`
-      : `Their galactic power exceeds yours by ${Math.abs(gpDiff).toLocaleString()}`;
-    const patterns = context.topOffensePatterns?.slice(0, 3).join(", ") ?? "unknown teams";
-    const consistency = Math.round((context.consistencyScore ?? 0) * 100);
+    const gpStr =
+      gpDiff > 0
+        ? `Your galactic power exceeds theirs by ${gpDiff.toLocaleString()}`
+        : gpDiff < 0
+        ? `Their galactic power exceeds yours by ${Math.abs(gpDiff).toLocaleString()}`
+        : "Your galactic power is evenly matched";
+    const glStr =
+      (context.myGLCount ?? 0) > 0 || (context.oppGLCount ?? 0) > 0
+        ? `You field ${context.myGLCount} Galactic Legend(s) vs their ${context.oppGLCount}.`
+        : "";
+    const noHistory = context.noHistoryData
+      ? "No prior GAC history is available for this opponent — assessment based on roster strength alone."
+      : "";
 
-    prompt = `Analyze this GAC matchup situation:
-- Calculated win probability: ${winPct}%
-- ${gpStr}
-- Opponent consistently uses these teams on offense: ${patterns}
-- Opponent defense consistency rating: ${consistency}% (higher = they use the same defense every round)
-- I have identified ${context.defenseSuggestionsCount ?? 0} optimal defensive formations for you
+    prompt = `Analyze this GAC matchup:
+- Calculated victory probability: ${winPct}%
+- ${gpStr}. ${glStr}
+- ${noHistory || `Opponent offense patterns identified: ${context.topOffensePatterns?.slice(0, 3).join(", ") || "none on record"}`}
+- I have prepared ${context.defenseSuggestionsCount} defensive formation recommendations
 
-Provide strategic assessment and brief counsel on approach. Acknowledge the win probability with Thrawn's characteristic precision.`;
+Deliver a strategic assessment, acknowledge the win probability with precision, and counsel the Commander on their approach.`;
   }
 
   if (context.type === "attack_plan") {
     const winPct = Math.round((context.overallWinProbability ?? 0.5) * 100);
     const warnings = context.omicronWarnings?.length ?? 0;
 
-    prompt = `An attack plan has been calculated:
-- Overall victory probability: ${winPct}%
-- Number of attack assignments mapped: ${context.assignmentsCount ?? 0}
-- ${context.predictedBackWall ? "The enemy's hidden rear defense has been predicted from their collection" : "The rear wall composition remains partially uncertain"}
-- Omicron-sensitive matchups requiring attention: ${warnings}
+    prompt = `Attack plan complete:
+- Projected victory probability across all assignments: ${winPct}%
+- ${context.assignmentsCount} attack assignments have been mapped
+- ${context.predictedBackWall ? "The enemy's concealed rear defense has been predicted from their roster" : "The enemy rear remains uncharted — assignments cover known positions only"}
+- Omicron-dependent matchups requiring attention: ${warnings}
 
-Deliver the attack briefing with strategic confidence. If omicron warnings exist, note them with appropriate precision.`;
+Deliver a confident attack briefing. If there are omicron warnings, note the risk with characteristic precision.`;
   }
 
   if (context.type === "defense_setup") {
-    prompt = `Defense placement phase initiated.
-- Opponent's offensive habits have been analyzed across recent rounds
-- ${context.defenseSuggestionsCount ?? 0} defensive formations recommended based on countering their tendencies
-- Consistency of their own defense: ${Math.round((context.consistencyScore ?? 0) * 100)}%
+    prompt = `Defense placement phase:
+- ${context.defenseSuggestionsCount} formations recommended
+- Opponent GAC history consistency: ${Math.round((context.consistencyScore ?? 0) * 100)}%
 
-Counsel the Commander on the philosophy of defensive placement against this specific adversary.`;
+Counsel the Commander on defensive philosophy against this specific adversary.`;
   }
 
   try {
     const response = await openai.chat.completions.create({
-      model: "gpt-5-mini",
-      max_completion_tokens: 200,
+      model: "gpt-4o-mini",
+      max_tokens: 200,
       messages: [
         { role: "system", content: THRAWN_SYSTEM },
         { role: "user", content: prompt },
@@ -86,13 +95,21 @@ Counsel the Commander on the philosophy of defensive placement against this spec
 }
 
 function fallbackCommentary(context: ThrawnContext): string {
-  const winPct = Math.round(((context.winProbability ?? context.overallWinProbability ?? 0.5)) * 100);
+  const winPct = Math.round(
+    ((context.winProbability ?? context.overallWinProbability ?? 0.5)) * 100
+  );
 
   if (context.type === "matchup") {
-    return `Commander, I have studied this opponent carefully. The probability of victory stands at ${winPct}%. Every enemy reveals themselves through their offensive choices — and this one is no different. Place your defenses with precision.`;
+    if (winPct >= 65) {
+      return `Commander, my analysis is complete. A ${winPct}% probability of victory — favorable odds, but overconfidence has undone greater commanders than this opponent. Deploy your defenses with precision, not arrogance.`;
+    } else if (winPct >= 45) {
+      return `Commander. The data presents a contest of near-equal strength at ${winPct}% in your favor. This adversary is not to be underestimated. Every placement decision will matter — choose deliberately.`;
+    } else {
+      return `Commander, the numbers do not lie: ${winPct}% probability of victory. A difficult engagement. However, I have faced worse odds through superior strategy. Study your formations carefully — efficiency will be the deciding factor.`;
+    }
   }
   if (context.type === "attack_plan") {
-    return `The attack assignments are clear, Commander. A ${winPct}% probability of total victory — acceptable, provided you execute with discipline. Study each assignment before committing. Hesitation is the enemy of banners.`;
+    return `The assault plan is finalized, Commander. A ${winPct}% projected success rate across all assignments. Execute with discipline — hesitation costs banners, and banners win wars. Study each counter before committing.`;
   }
-  return `Commander, the data is in. I have identified the optimal formations to frustrate this opponent's known offensive strategies. Deploy as advised — the enemy cannot counter what they have never studied.`;
+  return `Commander, your defensive formations have been selected to counter this adversary's known tendencies. Deploy with confidence. An enemy who cannot clear your defense is an enemy already half-defeated.`;
 }

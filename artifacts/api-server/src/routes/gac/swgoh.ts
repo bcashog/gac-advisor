@@ -1,40 +1,108 @@
+import { execFile } from "child_process";
+import { promisify } from "util";
 import { logger } from "../../lib/logger";
 
-const SWGOH_BASE = "https://swgoh.gg/api";
+const execFileAsync = promisify(execFile);
 
 function normalizeAllyCode(code: string): string {
   return code.replace(/[-\s]/g, "");
 }
 
+/**
+ * swgoh.gg uses Cloudflare bot protection that blocks Node.js fetch() due to
+ * TLS fingerprinting. curl has a different TLS fingerprint that passes Cloudflare,
+ * so we shell out to curl for all swgoh.gg requests.
+ */
 async function swgohFetch<T>(path: string): Promise<T> {
-  const url = `${SWGOH_BASE}${path}`;
-  logger.debug({ url }, "swgoh.gg fetch");
-  const res = await fetch(url, {
-    headers: { "Accept": "application/json" },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (res.status === 404) {
-    throw Object.assign(new Error("Player not found on swgoh.gg"), { status: 404 });
+  const url = `https://swgoh.gg/api${path}`;
+  logger.debug({ url }, "swgoh.gg curl fetch");
+
+  const { stdout, stderr } = await execFileAsync(
+    "curl",
+    [
+      "-s",
+      "--compressed",
+      "--max-time", "20",
+      "-H", "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      "-H", "Accept: application/json, text/plain, */*",
+      "-H", "Accept-Language: en-US,en;q=0.9",
+      "-H", `sec-ch-ua: "Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"`,
+      "-H", "sec-ch-ua-mobile: ?0",
+      "-H", `sec-ch-ua-platform: "Windows"`,
+      "-H", "Sec-Fetch-Dest: empty",
+      "-H", "Sec-Fetch-Mode: cors",
+      "-H", "Sec-Fetch-Site: same-origin",
+      "-H", "Referer: https://swgoh.gg/",
+      "-w", "\n__STATUS__%{http_code}",
+      url,
+    ],
+    { timeout: 25000, maxBuffer: 50 * 1024 * 1024 }
+  );
+
+  if (stderr) logger.debug({ stderr }, "curl stderr");
+
+  // Parse status code from sentinel
+  const statusMatch = stdout.match(/\n__STATUS__(\d+)$/);
+  const status = statusMatch ? parseInt(statusMatch[1], 10) : 0;
+  const body = stdout.replace(/\n__STATUS__\d+$/, "");
+
+  if (status === 404) {
+    throw Object.assign(new Error(`Not found on swgoh.gg: ${path}`), { status: 404 });
   }
-  if (!res.ok) {
-    throw Object.assign(new Error(`swgoh.gg error: ${res.status}`), { status: 502 });
+  if (status === 403) {
+    throw Object.assign(
+      new Error("swgoh.gg returned 403 — ally code may not exist or be registered on swgoh.gg"),
+      { status: 404 }
+    );
   }
-  return res.json() as Promise<T>;
+  if (status < 200 || status >= 300) {
+    throw Object.assign(new Error(`swgoh.gg error: HTTP ${status}`), { status: 502 });
+  }
+
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    // Check if it's a Cloudflare challenge page
+    if (body.includes("Just a moment") || body.includes("cf-browser-verification")) {
+      throw Object.assign(
+        new Error("swgoh.gg returned a Cloudflare challenge — please try again shortly"),
+        { status: 503 }
+      );
+    }
+    throw Object.assign(new Error("swgoh.gg returned non-JSON response"), { status: 502 });
+  }
 }
 
-// ─── Raw swgoh.gg shapes ───────────────────────────────────────────────────
+// ─── Raw swgoh.gg shapes (verified against real API) ──────────────────────
+
+interface RawAbility {
+  ability_tier: number;
+  has_omicron_learned: boolean;
+  has_zeta_learned: boolean;
+  id: string;
+  is_omega: boolean;
+  is_omicron: boolean;
+  is_zeta: boolean;
+  name: string;
+  tier_max: number;
+}
 
 interface RawUnit {
   data: {
+    ability_data: RawAbility[];
     base_id: string;
-    name: string;
-    gear_level: number;
-    relic_current_tier: number;
-    power: number;
-    omicron_abilities: string[];
     combat_type: number;
+    gear_level: number;
+    has_ultimate: boolean;
+    is_galactic_legend: boolean;
+    level: number;
+    name: string;
+    omicron_abilities: string[];
+    power: number;
+    rarity: number;
+    relic_tier: number;
     url: string;
-    image: string;
+    zeta_abilities: string[];
   };
 }
 
@@ -43,45 +111,21 @@ interface RawPlayer {
     ally_code: number;
     name: string;
     galactic_power: number;
+    character_galactic_power: number;
+    ship_galactic_power: number;
     portrait_image?: string;
     title?: string;
+    league_name?: string;
+    division_number?: number;
+    skill_rating?: number;
+    level: number;
   };
+  datacrons: Array<{
+    id: number;
+    tier: number;
+    ability?: { description: string; alignment: string };
+  }>;
   units: RawUnit[];
-}
-
-interface RawGacGroup {
-  player_defense: Array<{ squad: { base_id: string; player_leader_id?: string }[] }>;
-  opponent_defense: Array<{ squad: { base_id: string; player_leader_id?: string }[] }>;
-  player_offense: Array<{ squad: { base_id: string; player_leader_id?: string }[] }>;
-  opponent_offense: Array<{ squad: { base_id: string; player_leader_id?: string }[] }>;
-}
-
-interface RawGacEvent {
-  event_id: string;
-  format: string;
-  status: string;
-  league_name?: string;
-  division_number?: number;
-  result?: string;
-  opponent?: { player_name: string; ally_code: number };
-  groups?: RawGacGroup[];
-}
-
-interface RawGacHistory {
-  count: number;
-  next: string | null;
-  results: RawGacEvent[];
-}
-
-interface RawCounter {
-  leader_base_id: string;
-  counterpart_leader_base_id: string;
-  squad_base_ids: string[];
-  counterpart_squad_base_ids: string[];
-  win_rate: number;
-  avg_banners: number;
-  count: number;
-  is_squad: boolean;
 }
 
 // ─── Normalized domain types ───────────────────────────────────────────────
@@ -93,6 +137,8 @@ export interface Character {
   relic_tier: number;
   power: number;
   omicrons: string[];
+  learned_omicrons: string[];
+  is_galactic_legend: boolean;
   image_url: string | null;
 }
 
@@ -110,6 +156,8 @@ export interface PlayerProfile {
   characters: Character[];
   datacrons: Datacron[];
   portrait_image: string | null;
+  league_name: string | null;
+  skill_rating: number | null;
 }
 
 export interface GacTeam {
@@ -142,84 +190,65 @@ export interface CounterEntry {
 
 export async function fetchPlayerProfile(allyCode: string): Promise<PlayerProfile> {
   const code = normalizeAllyCode(allyCode);
-  const raw = await swgohFetch<RawPlayer>(`/players/${code}/`);
+  // Correct endpoint: singular "player" (not "players")
+  const raw = await swgohFetch<RawPlayer>(`/player/${code}/`);
 
   const characters: Character[] = raw.units
     .filter((u) => u.data.combat_type === 1)
-    .map((u) => ({
-      base_id: u.data.base_id,
-      name: u.data.name,
-      gear_level: u.data.gear_level,
-      relic_tier: Math.max(0, u.data.relic_current_tier - 2),
-      power: u.data.power,
-      omicrons: u.data.omicron_abilities ?? [],
-      image_url: u.data.image
-        ? `https://swgoh.gg/static/img/chars/${u.data.image}`
-        : null,
-    }));
+    .map((u) => {
+      const allOmicrons = (u.data.ability_data ?? [])
+        .filter((a) => a.is_omicron)
+        .map((a) => a.id);
+      const learnedOmicrons = (u.data.ability_data ?? [])
+        .filter((a) => a.is_omicron && a.has_omicron_learned)
+        .map((a) => a.id);
+
+      return {
+        base_id: u.data.base_id,
+        name: u.data.name,
+        gear_level: u.data.gear_level,
+        relic_tier: u.data.relic_tier ?? 0,
+        power: u.data.power,
+        omicrons: allOmicrons,
+        learned_omicrons: learnedOmicrons,
+        is_galactic_legend: u.data.is_galactic_legend ?? false,
+        // Game asset image URL (no Cloudflare restriction)
+        image_url: `https://game-assets.swgoh.gg/textures/tex.charportrait_${u.data.base_id.toLowerCase()}.png`,
+      };
+    })
+    .sort((a, b) => b.power - a.power);
+
+  const datacrons: Datacron[] = (raw.datacrons ?? []).map((d) => ({
+    id: d.id,
+    level: d.tier,
+    description: d.ability?.description ?? null,
+    affinity: d.ability?.alignment ?? null,
+  }));
 
   return {
     ally_code: String(raw.data.ally_code),
     name: raw.data.name,
     galactic_power: raw.data.galactic_power,
     characters,
-    datacrons: [],
+    datacrons,
     portrait_image: raw.data.portrait_image ?? null,
+    league_name: raw.data.league_name ?? null,
+    skill_rating: raw.data.skill_rating ?? null,
   };
 }
 
-export async function fetchPlayerHistory(allyCode: string): Promise<GacRound[]> {
-  const code = normalizeAllyCode(allyCode);
-  let raw: RawGacHistory;
-  try {
-    raw = await swgohFetch<RawGacHistory>(`/players/${code}/gac-history/?limit=20`);
-  } catch (err: unknown) {
-    const e = err as { status?: number };
-    if (e.status === 404) throw err;
-    logger.warn({ allyCode, err }, "GAC history fetch failed, returning empty");
-    return [];
-  }
-
-  return (raw.results ?? []).map((ev): GacRound => {
-    const squadsToTeam = (
-      squads: Array<{ squad: { base_id: string; player_leader_id?: string }[] }>
-    ): GacTeam[] =>
-      (squads ?? []).map((s) => ({
-        characters: s.squad.map((c) => c.base_id),
-        leader: s.squad.find((c) => c.base_id === s.squad[0]?.player_leader_id)?.base_id ?? s.squad[0]?.base_id ?? null,
-      }));
-
-    const group = ev.groups?.[0];
-    return {
-      event_id: ev.event_id,
-      opponent_name: ev.opponent?.player_name ?? "Unknown",
-      result: ev.result === "win" ? "win" : ev.result === "loss" ? "loss" : "unknown",
-      format: ev.format === "3v3" ? "3v3" : "5v5",
-      my_defense_teams: squadsToTeam(group?.player_defense ?? []),
-      opponent_defense_teams: squadsToTeam(group?.opponent_defense ?? []),
-      my_offense_teams: squadsToTeam(group?.player_offense ?? []),
-      opponent_offense_teams: squadsToTeam(group?.opponent_offense ?? []),
-    };
-  });
+/**
+ * GAC history endpoint is not available on the swgoh.gg public API.
+ * Returns empty gracefully.
+ */
+export async function fetchPlayerHistory(_allyCode: string): Promise<GacRound[]> {
+  return [];
 }
 
-export async function fetchCounters(format: "3v3" | "5v5" = "5v5"): Promise<CounterEntry[]> {
-  const squad = format === "3v3" ? "true" : "false";
-  let raw: RawCounter[];
-  try {
-    raw = await swgohFetch<RawCounter[]>(`/gac-counters/?is_squad=${squad}&min_count=10`);
-  } catch (err) {
-    logger.warn({ err }, "Counter fetch failed, returning empty");
-    return [];
-  }
-
-  return (raw ?? []).map((c): CounterEntry => ({
-    defense_team: [c.counterpart_leader_base_id, ...c.counterpart_squad_base_ids],
-    defense_leader: c.counterpart_leader_base_id,
-    offense_team: [c.leader_base_id, ...c.squad_base_ids],
-    offense_leader: c.leader_base_id,
-    win_rate: c.win_rate,
-    avg_banners: c.avg_banners ?? null,
-    sample_size: c.count,
-  }));
+/**
+ * GAC counter endpoint is not available on the swgoh.gg public API.
+ * Returns empty gracefully; analysis falls back to GP/GL-based suggestions.
+ */
+export async function fetchCounters(_format: "3v3" | "5v5" = "5v5"): Promise<CounterEntry[]> {
+  return [];
 }

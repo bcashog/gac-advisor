@@ -8,7 +8,7 @@ interface PlayerHistoryCardProps {
 }
 
 export function PlayerHistoryCard({ allyCode }: PlayerHistoryCardProps) {
-  const { data: history, isLoading } = useGetPlayerHistory(allyCode, { query: { enabled: !!allyCode } });
+  const { data: history, isLoading } = useGetPlayerHistory(allyCode);
 
   if (isLoading) {
     return (

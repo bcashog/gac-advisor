@@ -6,11 +6,7 @@ import {
   AnalyzeMatchupBody,
   PlanAttackBody,
 } from "@workspace/api-zod";
-import {
-  fetchPlayerProfile,
-  fetchPlayerHistory,
-  fetchCounters,
-} from "./swgoh";
+import { fetchPlayerProfile, fetchPlayerHistory, fetchCounters } from "./swgoh";
 import {
   analyzeDefensePattern,
   predictBackWall,
@@ -20,14 +16,13 @@ import {
   extractOpponentOffensePatterns,
 } from "./analysis";
 import { generateThrawnCommentary } from "./thrawn";
-import { logger } from "../../lib/logger";
 
 const router: IRouter = Router();
 
+// ─── Player profile ───────────────────────────────────────────────────────
+
 router.get("/gac/player/:allyCode", async (req, res): Promise<void> => {
-  const raw = Array.isArray(req.params.allyCode)
-    ? req.params.allyCode[0]
-    : req.params.allyCode;
+  const raw = req.params.allyCode;
   const params = GetPlayerProfileParams.safeParse({ allyCode: raw });
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -43,10 +38,10 @@ router.get("/gac/player/:allyCode", async (req, res): Promise<void> => {
   }
 });
 
+// ─── Player history ───────────────────────────────────────────────────────
+
 router.get("/gac/player/:allyCode/history", async (req, res): Promise<void> => {
-  const raw = Array.isArray(req.params.allyCode)
-    ? req.params.allyCode[0]
-    : req.params.allyCode;
+  const raw = req.params.allyCode;
   const params = GetPlayerHistoryParams.safeParse({ allyCode: raw });
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -61,6 +56,8 @@ router.get("/gac/player/:allyCode/history", async (req, res): Promise<void> => {
     res.status(e.status ?? 502).json({ error: e.message ?? "Failed to fetch history" });
   }
 });
+
+// ─── Counters ─────────────────────────────────────────────────────────────
 
 router.get("/gac/counters", async (req, res): Promise<void> => {
   const query = GetCountersQueryParams.safeParse(req.query);
@@ -78,6 +75,8 @@ router.get("/gac/counters", async (req, res): Promise<void> => {
   }
 });
 
+// ─── Matchup analysis ─────────────────────────────────────────────────────
+
 router.post("/gac/matchup", async (req, res): Promise<void> => {
   const body = AnalyzeMatchupBody.safeParse(req.body);
   if (!body.success) {
@@ -89,14 +88,17 @@ router.post("/gac/matchup", async (req, res): Promise<void> => {
   const fmt = format as "3v3" | "5v5";
 
   try {
-    const [myProfile, opponentProfile, myHistory, opponentHistory, counters] =
-      await Promise.all([
-        fetchPlayerProfile(my_ally_code),
-        fetchPlayerProfile(opponent_ally_code),
-        fetchPlayerHistory(my_ally_code).catch(() => []),
-        fetchPlayerHistory(opponent_ally_code).catch(() => []),
-        fetchCounters(fmt).catch(() => []),
-      ]);
+    const [myProfile, opponentProfile] = await Promise.all([
+      fetchPlayerProfile(my_ally_code),
+      fetchPlayerProfile(opponent_ally_code),
+    ]);
+
+    // History and counters gracefully return [] if unavailable
+    const [myHistory, opponentHistory, counters] = await Promise.all([
+      fetchPlayerHistory(my_ally_code),
+      fetchPlayerHistory(opponent_ally_code),
+      fetchCounters(fmt),
+    ]);
 
     const defensePattern = analyzeDefensePattern(opponentHistory, fmt);
     const opponentOffensePatterns = extractOpponentOffensePatterns(opponentHistory, fmt);
@@ -105,14 +107,20 @@ router.post("/gac/matchup", async (req, res): Promise<void> => {
     );
     const myDefense = suggestMyDefense(myProfile, opponentHistory, counters, fmt);
 
+    const myGLCount = myProfile.characters.filter((c) => c.is_galactic_legend).length;
+    const oppGLCount = opponentProfile.characters.filter((c) => c.is_galactic_legend).length;
+
     const thrawnCommentary = await generateThrawnCommentary({
       type: "matchup",
       winProbability,
       myGP: myProfile.galactic_power,
       opponentGP: opponentProfile.galactic_power,
+      myGLCount,
+      oppGLCount,
       topOffensePatterns: opponentOffensePatterns,
       consistencyScore: defensePattern.consistency_score,
       defenseSuggestionsCount: myDefense.length,
+      noHistoryData: opponentHistory.length === 0,
     });
 
     res.json({
@@ -130,6 +138,8 @@ router.post("/gac/matchup", async (req, res): Promise<void> => {
   }
 });
 
+// ─── Attack plan ──────────────────────────────────────────────────────────
+
 router.post("/gac/attack", async (req, res): Promise<void> => {
   const body = PlanAttackBody.safeParse(req.body);
   if (!body.success) {
@@ -141,13 +151,15 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
   const fmt = format as "3v3" | "5v5";
 
   try {
-    const [myProfile, opponentProfile, opponentHistory, counters] =
-      await Promise.all([
-        fetchPlayerProfile(my_ally_code),
-        fetchPlayerProfile(opponent_ally_code),
-        fetchPlayerHistory(opponent_ally_code).catch(() => []),
-        fetchCounters(fmt).catch(() => []),
-      ]);
+    const [myProfile, opponentProfile] = await Promise.all([
+      fetchPlayerProfile(my_ally_code),
+      fetchPlayerProfile(opponent_ally_code),
+    ]);
+
+    const [opponentHistory, counters] = await Promise.all([
+      fetchPlayerHistory(opponent_ally_code),
+      fetchCounters(fmt),
+    ]);
 
     const defensePattern = analyzeDefensePattern(opponentHistory, fmt);
 
@@ -157,11 +169,7 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
     }));
 
     const predictedBackWall = predictBackWall(
-      opponentProfile,
-      visibleNorm,
-      opponentHistory,
-      fmt,
-      defensePattern
+      opponentProfile, visibleNorm, opponentHistory, fmt, defensePattern
     );
 
     const allTargetTeams = [
@@ -169,6 +177,7 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
       ...predictedBackWall.map((p) => ({ characters: p.characters, leader: p.leader, wall: p.wall })),
     ];
 
+    // Remove placed defense chars from my available roster
     const placedDefenseIds = new Set((my_placed_defense ?? []).flatMap((t) => t.characters));
     const myAvailable = {
       ...myProfile,
@@ -198,10 +207,12 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
           sample_size: counter.sample_size,
         });
       } else {
+        // No counter data — use top GP teams from my roster
+        const teamSize = fmt === "3v3" ? 3 : 5;
+        const usedIds = new Set([...usedOffenseTeams].join("|").split("|").filter(Boolean));
         const myTopAvailable = myAvailable.characters
-          .filter((c) => !usedOffenseTeams.has(c.base_id))
-          .sort((a, b) => b.power - a.power)
-          .slice(0, fmt === "3v3" ? 3 : 5);
+          .filter((c) => !usedIds.has(c.base_id))
+          .slice(0, teamSize);
 
         if (myTopAvailable.length > 0) {
           const key = myTopAvailable.map((c) => c.base_id).sort().join("|");
@@ -212,8 +223,8 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
             target_team: target.characters,
             target_leader: target.leader,
             target_wall: target.wall,
-            win_rate: 0.45,
-            avg_banners: 55,
+            win_rate: 0.5,
+            avg_banners: 60,
             omicron_warning: null,
             is_omicron_dependent: false,
             sample_size: 0,
@@ -222,9 +233,12 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
       }
     }
 
-    const overallWinProbability = assignments.length > 0
-      ? Math.round(assignments.reduce((s, a) => s + a.win_rate, 0) / assignments.length * 100) / 100
-      : 0.5;
+    const overallWinProbability =
+      assignments.length > 0
+        ? Math.round(
+            (assignments.reduce((s, a) => s + a.win_rate, 0) / assignments.length) * 100
+          ) / 100
+        : 0.5;
 
     const thrawnCommentary = await generateThrawnCommentary({
       type: "attack_plan",

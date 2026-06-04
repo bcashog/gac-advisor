@@ -7,7 +7,7 @@ interface CountersCardProps {
 }
 
 export function CountersCard({ format }: CountersCardProps) {
-  const { data: counters, isLoading } = useGetCounters({ format }, { query: { enabled: !!format } });
+  const { data: counters, isLoading } = useGetCounters({ format });
 
   if (isLoading) {
     return (
