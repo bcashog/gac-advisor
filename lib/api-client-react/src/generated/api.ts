@@ -30,6 +30,8 @@ import type {
   HealthStatus,
   MatchupRequest,
   MatchupResult,
+  ParseScreenshotRequest,
+  ParseScreenshotResult,
   PlayerProfile
 } from './api.schemas';
 
@@ -353,6 +355,77 @@ export function useGetPlayerGacProfile<TData = Awaited<ReturnType<typeof getPlay
 
 
 
+
+export const getParseScreenshotUrl = () => {
+
+
+
+
+  return `/api/gac/parse-screenshot`
+}
+
+/**
+ * @summary Parse a GAC screenshot using GPT-4o Vision to extract counter data
+ */
+export const parseScreenshot = async (parseScreenshotRequest: ParseScreenshotRequest, options?: RequestInit): Promise<ParseScreenshotResult> => {
+
+  return customFetch<ParseScreenshotResult>(getParseScreenshotUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      parseScreenshotRequest,)
+  }
+);}
+
+
+
+
+export const getParseScreenshotMutationOptions = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof parseScreenshot>>, TError,{data: BodyType<ParseScreenshotRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof parseScreenshot>>, TError,{data: BodyType<ParseScreenshotRequest>}, TContext> => {
+
+const mutationKey = ['parseScreenshot'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof parseScreenshot>>, {data: BodyType<ParseScreenshotRequest>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  parseScreenshot(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ParseScreenshotMutationResult = NonNullable<Awaited<ReturnType<typeof parseScreenshot>>>
+    export type ParseScreenshotMutationBody = BodyType<ParseScreenshotRequest>
+    export type ParseScreenshotMutationError = ErrorType<ApiError>
+
+    /**
+ * @summary Parse a GAC screenshot using GPT-4o Vision to extract counter data
+ */
+export const useParseScreenshot = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof parseScreenshot>>, TError,{data: BodyType<ParseScreenshotRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof parseScreenshot>>,
+        TError,
+        {data: BodyType<ParseScreenshotRequest>},
+        TContext
+      > => {
+      return useMutation(getParseScreenshotMutationOptions(options));
+    }
 
 export const getGetCountersUrl = (params?: GetCountersParams,) => {
   const normalizedParams = new URLSearchParams();

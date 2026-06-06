@@ -105,6 +105,32 @@ export const GetPlayerGacProfileResponse = zod.object({
 
 
 /**
+ * @summary Parse a GAC screenshot using GPT-4o Vision to extract counter data
+ */
+export const ParseScreenshotBody = zod.object({
+  "image_base64": zod.string().describe('Base64-encoded image data (JPEG or PNG)'),
+  "format": zod.enum(['3v3', '5v5']),
+  "context": zod.string().optional().describe('Optional hint about what the screenshot shows (e.g. \"swgoh.gg counters page\", \"post-battle result\")')
+})
+
+export const ParseScreenshotResponse = zod.object({
+  "entries": zod.array(zod.object({
+  "defense_team_name": zod.string().describe('The defense team lead or archetype name (e.g. \"Jabba the Hutt\")'),
+  "defense_characters": zod.array(zod.string()).optional().describe('Character names on defense'),
+  "counter_team_name": zod.string().describe('The counter team lead or archetype name'),
+  "counter_characters": zod.array(zod.string()).optional().describe('Character names in the counter team'),
+  "win_rate": zod.number().nullish().describe('Win rate if visible (0.0-1.0)'),
+  "avg_banners": zod.number().nullish(),
+  "notes": zod.string().nullish().describe('Any extra context extracted (omicron required, video link, etc.)'),
+  "confidence": zod.enum(['high', 'medium', 'low']).describe('GPT confidence in the extraction')
+})),
+  "summary": zod.string().describe('Thrawn-narrated summary of what was extracted'),
+  "format": zod.enum(['3v3', '5v5']),
+  "raw_description": zod.string().optional().describe('GPT\'s plain-text description of what it saw in the screenshot')
+})
+
+
+/**
  * @summary Get GAC counter data from swgoh.gg
  */
 export const GetCountersQueryParams = zod.object({

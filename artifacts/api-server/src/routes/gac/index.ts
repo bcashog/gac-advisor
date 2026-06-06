@@ -21,6 +21,14 @@ import {
   type CounterIntel,
 } from "./thrawn";
 import { findArchetype, getAvailableCounters } from "../../data/meta-counters";
+import { parseScreenshotWithVision } from "./screenshot";
+import { z } from "zod";
+
+const ParseScreenshotBody = z.object({
+  image_base64: z.string().min(100),
+  format: z.enum(["3v3", "5v5"]).default("5v5"),
+  context: z.string().optional(),
+});
 
 const router: IRouter = Router();
 
@@ -78,6 +86,36 @@ router.get("/gac/player/:allyCode/gac-profile", async (req, res): Promise<void> 
     const e = err as { status?: number; message?: string };
     req.log.warn({ err }, "GAC season profile fetch failed");
     res.status(e.status ?? 503).json({ error: e.message ?? "Failed to fetch GAC profile" });
+  }
+});
+
+// ─── Parse screenshot ─────────────────────────────────────────────────────
+
+router.post("/gac/parse-screenshot", async (req, res): Promise<void> => {
+  const body = ParseScreenshotBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: body.error.message });
+    return;
+  }
+
+  const { image_base64, format, context } = body.data;
+
+  if (!image_base64 || image_base64.length < 100) {
+    res.status(400).json({ error: "Invalid or empty image data" });
+    return;
+  }
+
+  try {
+    const result = await parseScreenshotWithVision({
+      imageBase64: image_base64,
+      format: (format as "3v3" | "5v5") ?? "5v5",
+      context: context ?? undefined,
+    });
+    res.json(result);
+  } catch (err: unknown) {
+    const e = err as { status?: number; message?: string };
+    req.log.error({ err }, "Screenshot parse failed");
+    res.status(e.status ?? 500).json({ error: e.message ?? "Failed to parse screenshot" });
   }
 });
 

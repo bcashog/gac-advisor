@@ -110,6 +110,31 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
 
+  /gac/parse-screenshot:
+    post:
+      operationId: parseScreenshot
+      tags: [gac]
+      summary: Parse a GAC screenshot using GPT-4o Vision to extract counter data
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ParseScreenshotRequest"
+      responses:
+        "200":
+          description: Extracted counter entries from the screenshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseScreenshotResult"
+        "400":
+          description: Bad request or unrecognizable image
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
   /gac/counters:
     get:
       operationId: getCounters
@@ -297,6 +322,71 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/GacTeam"
+
+    ParseScreenshotRequest:
+      type: object
+      required: [image_base64, format]
+      properties:
+        image_base64:
+          type: string
+          description: Base64-encoded image data (JPEG or PNG)
+        format:
+          type: string
+          enum: [3v3, 5v5]
+        context:
+          type: string
+          description: Optional hint about what the screenshot shows (e.g. "swgoh.gg counters page", "post-battle result")
+
+    ParsedCounterEntry:
+      type: object
+      required: [defense_team_name, counter_team_name, confidence]
+      properties:
+        defense_team_name:
+          type: string
+          description: The defense team lead or archetype name (e.g. "Jabba the Hutt")
+        defense_characters:
+          type: array
+          items:
+            type: string
+          description: Character names on defense
+        counter_team_name:
+          type: string
+          description: The counter team lead or archetype name
+        counter_characters:
+          type: array
+          items:
+            type: string
+          description: Character names in the counter team
+        win_rate:
+          type: ["number", "null"]
+          description: Win rate if visible (0.0-1.0)
+        avg_banners:
+          type: ["number", "null"]
+        notes:
+          type: ["string", "null"]
+          description: Any extra context extracted (omicron required, video link, etc.)
+        confidence:
+          type: string
+          enum: [high, medium, low]
+          description: GPT confidence in the extraction
+
+    ParseScreenshotResult:
+      type: object
+      required: [entries, summary, format]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/ParsedCounterEntry"
+        summary:
+          type: string
+          description: Thrawn-narrated summary of what was extracted
+        format:
+          type: string
+          enum: [3v3, 5v5]
+        raw_description:
+          type: string
+          description: GPT's plain-text description of what it saw in the screenshot
 
     CounterEntry:
       type: object

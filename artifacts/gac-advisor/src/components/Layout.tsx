@@ -15,6 +15,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <Link href="/" className="text-muted-foreground hover:text-foreground transition-colors">Setup</Link>
             <Link href="/matchup" className="text-muted-foreground hover:text-foreground transition-colors">Analysis</Link>
             <Link href="/attack" className="text-muted-foreground hover:text-foreground transition-colors">Attack Plan</Link>
+            <Link href="/counters" className="text-muted-foreground hover:text-foreground transition-colors">Intel</Link>
           </nav>
         </div>
       </header>

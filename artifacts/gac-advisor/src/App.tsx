@@ -6,6 +6,7 @@ import { Layout } from "@/components/Layout";
 import Home from "@/pages/Home";
 import Matchup from "@/pages/Matchup";
 import Attack from "@/pages/Attack";
+import Counters from "@/pages/Counters";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient({
@@ -24,6 +25,7 @@ function Router() {
         <Route path="/" component={Home} />
         <Route path="/matchup" component={Matchup} />
         <Route path="/attack" component={Attack} />
+        <Route path="/counters" component={Counters} />
         <Route component={NotFound} />
       </Switch>
     </Layout>

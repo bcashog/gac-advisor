@@ -78,6 +78,76 @@ export interface GacRound {
   opponent_offense_teams?: GacTeam[];
 }
 
+export type ParseScreenshotRequestFormat = typeof ParseScreenshotRequestFormat[keyof typeof ParseScreenshotRequestFormat];
+
+
+export const ParseScreenshotRequestFormat = {
+  '3v3': '3v3',
+  '5v5': '5v5',
+} as const;
+
+export interface ParseScreenshotRequest {
+  /** Base64-encoded image data (JPEG or PNG) */
+  image_base64: string;
+  format: ParseScreenshotRequestFormat;
+  /** Optional hint about what the screenshot shows (e.g. "swgoh.gg counters page", "post-battle result") */
+  context?: string;
+}
+
+/**
+ * GPT confidence in the extraction
+ */
+export type ParsedCounterEntryConfidence = typeof ParsedCounterEntryConfidence[keyof typeof ParsedCounterEntryConfidence];
+
+
+export const ParsedCounterEntryConfidence = {
+  high: 'high',
+  medium: 'medium',
+  low: 'low',
+} as const;
+
+export interface ParsedCounterEntry {
+  /** The defense team lead or archetype name (e.g. "Jabba the Hutt") */
+  defense_team_name: string;
+  /** Character names on defense */
+  defense_characters?: string[];
+  /** The counter team lead or archetype name */
+  counter_team_name: string;
+  /** Character names in the counter team */
+  counter_characters?: string[];
+  /**
+     * Win rate if visible (0.0-1.0)
+     * @nullable
+     */
+  win_rate?: number | null;
+  /** @nullable */
+  avg_banners?: number | null;
+  /**
+     * Any extra context extracted (omicron required, video link, etc.)
+     * @nullable
+     */
+  notes?: string | null;
+  /** GPT confidence in the extraction */
+  confidence: ParsedCounterEntryConfidence;
+}
+
+export type ParseScreenshotResultFormat = typeof ParseScreenshotResultFormat[keyof typeof ParseScreenshotResultFormat];
+
+
+export const ParseScreenshotResultFormat = {
+  '3v3': '3v3',
+  '5v5': '5v5',
+} as const;
+
+export interface ParseScreenshotResult {
+  entries: ParsedCounterEntry[];
+  /** Thrawn-narrated summary of what was extracted */
+  summary: string;
+  format: ParseScreenshotResultFormat;
+  /** GPT's plain-text description of what it saw in the screenshot */
+  raw_description?: string;
+}
+
 export interface CounterEntry {
   defense_team: string[];
   /** @nullable */
