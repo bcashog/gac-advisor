@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { startComlink } from "./comlink/manager";
 
 const rawPort = process.env["PORT"];
 
@@ -22,4 +23,9 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+
+  // Start Comlink in the background — does not block the server
+  startComlink().catch((err) => {
+    logger.error({ err }, "[comlink] startup error");
+  });
 });

@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGacStore } from '@/store/gac-store';
 import { ThrawnCommentary } from '@/components/ThrawnCommentary';
+import { SystemStatus } from '@/components/SystemStatus';
 
 export default function Home() {
   const [_, setLocation] = useLocation();
@@ -28,6 +29,8 @@ export default function Home() {
       <ThrawnCommentary 
         text="To defeat an enemy, you must know them. Not simply their battle tactics, but their history, philosophy, art. Enter the coordinates of your adversary, and we shall dismantle their strategy." 
       />
+
+      <SystemStatus />
 
       <Card className="border-primary/20 shadow-[0_0_20px_rgba(0,150,255,0.1)]">
         <CardHeader>

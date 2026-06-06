@@ -1,5 +1,1 @@
-- [swgoh.gg API quirks](swgoh-api-quirks.md) — curl required for Cloudflare bypass; relic_tier offset by 2 (12=R10); no public GAC history endpoint
-- [GAC store design](gac-store-design.md) — Zustand persist store holds ally codes, visibleTeams, myDefenseTeams, attackPlan, savedTeams; ally code change auto-clears attack state
-- [GAC wall zone system](gac-wall-zones.md) — 4 zones (Top W1=1, Top W2=2, Bot W1=3, Bot W2=4); wall:0 sentinel for defense teams; all zones sent for plan (no filter)
-- [GPT plan functions](gac-gpt-plans.md) — generateGPTAttackPlan + generateGPTDefensePlan in thrawn.ts; both use indexed roster; GL exclusivity enforced post-parse; fallback to GP sort on error
-- [Playwright/Cloudflare on swgoh.gg](playwright-cloudflare.md) — Turnstile blocks server-IP scraping; first request gets lighter challenge, subsequent get interactive Turnstile; Comlink is the correct path for GAC history.
+- [Comlink subprocess](comlink-subprocess.md) — PORT env var must be overridden (not APP_PORT), APP_NAME required, use curl -L for downloads.
