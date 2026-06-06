@@ -167,8 +167,9 @@ export async function generateGPTAttackPlan(params: {
   visibleTeams: ResolvedTarget[];
   format: "3v3" | "5v5";
   counterIntel?: CounterIntel[];
+  liveThreatSummary?: string;
 }): Promise<GPTAssignment[]> {
-  const { myRoster, visibleTeams, format, counterIntel = [] } = params;
+  const { myRoster, visibleTeams, format, counterIntel = [], liveThreatSummary } = params;
   const teamSize = format === "3v3" ? 3 : 5;
 
   const rosterLines = myRoster
@@ -209,6 +210,10 @@ export async function generateGPTAttackPlan(params: {
         .join("\n\n")
     : "";
 
+  const liveDataBlock = liveThreatSummary && liveThreatSummary !== "(no live data for these units)"
+    ? `\n\nLIVE swgoh.gg THREAT DATA (current season — defense win rates from real battle data):\n${liveThreatSummary}\nNote: higher defense win rate = harder to beat. Use this to calibrate your win_rate estimates.`
+    : "";
+
   const prompt = `You are an expert SWGOH Grand Arena Championships strategist. Generate the optimal attack plan.
 
 MY AVAILABLE OFFENSE ROSTER (use roster numbers in your response — these characters are NOT on defense):
@@ -216,7 +221,7 @@ ${rosterLines}
 
 OPPONENT VISIBLE DEFENSE TEAMS:
 ${targetLines}
-${intelBlock}
+${intelBlock}${liveDataBlock}
 
 CRITICAL RULES (game engine rules — violations will break the plan):
 1. GALACTIC LEGENDS CANNOT BE ON THE SAME TEAM — this is an absolute game rule. Each team may have at most ONE [GALACTIC LEGEND].

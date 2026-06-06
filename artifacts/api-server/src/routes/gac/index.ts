@@ -22,6 +22,7 @@ import {
 } from "./thrawn";
 import { findArchetype, getAvailableCounters } from "../../data/meta-counters";
 import { parseScreenshotWithVision } from "./screenshot";
+import { getDefenseThreatData, getDefenseThreatMap, formatThreatSummary } from "../../data/swgoh-counters-scraper";
 import { z } from "zod";
 
 const ParseScreenshotBody = z.object({
@@ -129,6 +130,21 @@ router.get("/gac/counters", async (req, res): Promise<void> => {
   }
   try {
     const format = (query.data.format as "3v3" | "5v5") ?? "5v5";
+    // Try live scrape from swgoh.gg first; fall back to empty
+    const liveData = await getDefenseThreatData(format);
+    if (liveData.length > 0) {
+      // Return as CounterEntry-compatible shape (defense only — no specific counters from season page)
+      res.json(liveData.map((e) => ({
+        defense_team: [e.base_id],
+        defense_leader: e.base_id,
+        offense_team: [],
+        offense_leader: null,
+        win_rate: e.win_rate,
+        avg_banners: null,
+        sample_size: e.seen,
+      })));
+      return;
+    }
     const counters = await fetchCounters(format);
     res.json(counters);
   } catch (err) {
@@ -253,6 +269,21 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
       wall: t.wall,
     }));
 
+    // ── Fetch live threat data from swgoh.gg (non-blocking) ───────────────
+    let threatMap: Awaited<ReturnType<typeof getDefenseThreatMap>>;
+    try {
+      threatMap = await getDefenseThreatMap(fmt);
+      req.log.info({ entries: threatMap.size }, "Live threat data loaded");
+    } catch {
+      threatMap = new Map();
+    }
+
+    // Build threat summary for teams we can look up
+    const allDefenseLeads = planTargets
+      .map((t) => t.leader ?? t.characters[0] ?? "")
+      .filter(Boolean);
+    const liveThreatSummary = formatThreatSummary(allDefenseLeads, threatMap);
+
     // ── Build counter intel from meta database ─────────────────────────────
     const myRosterIdSet = new Set(myAvailableChars.map((c) => c.base_id.toUpperCase()));
     const counterIntel: CounterIntel[] = planTargets.reduce<CounterIntel[]>((acc, t, i) => {
@@ -303,6 +334,7 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
           visibleTeams: resolvedTargets,
           format: fmt,
           counterIntel,
+          liveThreatSummary: liveThreatSummary || undefined,
         });
         assignments = gptResult.map((a) => ({
           ...a,
