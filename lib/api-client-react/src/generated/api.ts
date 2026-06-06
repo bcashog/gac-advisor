@@ -25,6 +25,7 @@ import type {
   AttackRequest,
   CounterEntry,
   GacRound,
+  GacSeasonProfile,
   GetCountersParams,
   HealthStatus,
   MatchupRequest,
@@ -264,6 +265,83 @@ export function useGetPlayerHistory<TData = Awaited<ReturnType<typeof getPlayerH
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetPlayerHistoryQueryOptions(allyCode,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getGetPlayerGacProfileUrl = (allyCode: string,) => {
+
+
+
+
+  return `/api/gac/player/${allyCode}/gac-profile`
+}
+
+/**
+ * @summary Get player GAC season profile from Comlink
+ */
+export const getPlayerGacProfile = async (allyCode: string, options?: RequestInit): Promise<GacSeasonProfile> => {
+
+  return customFetch<GacSeasonProfile>(getGetPlayerGacProfileUrl(allyCode),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPlayerGacProfileQueryKey = (allyCode: string,) => {
+    return [
+    `/api/gac/player/${allyCode}/gac-profile`
+    ] as const;
+    }
+
+
+export const getGetPlayerGacProfileQueryOptions = <TData = Awaited<ReturnType<typeof getPlayerGacProfile>>, TError = ErrorType<ApiError>>(allyCode: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPlayerGacProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPlayerGacProfileQueryKey(allyCode);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPlayerGacProfile>>> = ({ signal }) => getPlayerGacProfile(allyCode, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(allyCode), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPlayerGacProfile>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPlayerGacProfileQueryResult = NonNullable<Awaited<ReturnType<typeof getPlayerGacProfile>>>
+export type GetPlayerGacProfileQueryError = ErrorType<ApiError>
+
+
+/**
+ * @summary Get player GAC season profile from Comlink
+ */
+
+export function useGetPlayerGacProfile<TData = Awaited<ReturnType<typeof getPlayerGacProfile>>, TError = ErrorType<ApiError>>(
+ allyCode: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPlayerGacProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPlayerGacProfileQueryOptions(allyCode,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

@@ -81,6 +81,30 @@ export const GetPlayerHistoryResponse = zod.array(GetPlayerHistoryResponseItem)
 
 
 /**
+ * @summary Get player GAC season profile from Comlink
+ */
+export const GetPlayerGacProfileParams = zod.object({
+  "allyCode": zod.coerce.string()
+})
+
+export const GetPlayerGacProfileResponse = zod.object({
+  "name": zod.string(),
+  "ally_code": zod.string(),
+  "current_league": zod.string().nullish(),
+  "current_division": zod.number().nullish(),
+  "current_rank": zod.number().nullish(),
+  "recent_seasons": zod.array(zod.object({
+  "season": zod.string(),
+  "format": zod.string(),
+  "league": zod.string(),
+  "division": zod.number(),
+  "rank": zod.number(),
+  "season_points": zod.number()
+}))
+})
+
+
+/**
  * @summary Get GAC counter data from swgoh.gg
  */
 export const GetCountersQueryParams = zod.object({

@@ -7,6 +7,7 @@ import {
   PlanAttackBody,
 } from "@workspace/api-zod";
 import { fetchPlayerProfile, fetchPlayerHistory, fetchCounters } from "./swgoh";
+import { fetchGacSeasonProfile } from "../../comlink/client";
 import {
   analyzeDefensePattern,
   predictBackWall,
@@ -56,6 +57,25 @@ router.get("/gac/player/:allyCode/history", async (req, res): Promise<void> => {
     const e = err as { status?: number; message?: string };
     req.log.warn({ err }, "Player history fetch failed");
     res.status(e.status ?? 502).json({ error: e.message ?? "Failed to fetch history" });
+  }
+});
+
+// ─── GAC season profile (Comlink) ─────────────────────────────────────────
+
+router.get("/gac/player/:allyCode/gac-profile", async (req, res): Promise<void> => {
+  const raw = req.params.allyCode;
+  const params = GetPlayerProfileParams.safeParse({ allyCode: raw });
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+  try {
+    const profile = await fetchGacSeasonProfile(params.data.allyCode);
+    res.json(profile);
+  } catch (err: unknown) {
+    const e = err as { status?: number; message?: string };
+    req.log.warn({ err }, "GAC season profile fetch failed");
+    res.status(e.status ?? 503).json({ error: e.message ?? "Failed to fetch GAC profile" });
   }
 });
 

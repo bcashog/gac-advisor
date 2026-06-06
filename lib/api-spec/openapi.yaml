@@ -85,6 +85,31 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
 
+  /gac/player/{allyCode}/gac-profile:
+    get:
+      operationId: getPlayerGacProfile
+      tags: [gac]
+      summary: Get player GAC season profile from Comlink
+      parameters:
+        - name: allyCode
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: GAC season profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GacSeasonProfile"
+        "503":
+          description: Comlink not ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
   /gac/counters:
     get:
       operationId: getCounters
@@ -307,6 +332,39 @@ components:
         format:
           type: string
           enum: [3v3, 5v5]
+
+    GacSeasonProfile:
+      type: object
+      required: [name, ally_code, recent_seasons]
+      properties:
+        name:
+          type: string
+        ally_code:
+          type: string
+        current_league:
+          type: ["string", "null"]
+        current_division:
+          type: ["number", "null"]
+        current_rank:
+          type: ["number", "null"]
+        recent_seasons:
+          type: array
+          items:
+            type: object
+            required: [season, format, league, division, rank, season_points]
+            properties:
+              season:
+                type: string
+              format:
+                type: string
+              league:
+                type: string
+              division:
+                type: integer
+              rank:
+                type: integer
+              season_points:
+                type: number
 
     DefenseSuggestion:
       type: object

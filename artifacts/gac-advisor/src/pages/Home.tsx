@@ -1,13 +1,12 @@
-import { useState } from 'react';
 import { useLocation } from 'wouter';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useGacStore } from '@/store/gac-store';
 import { ThrawnCommentary } from '@/components/ThrawnCommentary';
 import { SystemStatus } from '@/components/SystemStatus';
+import { AllyCodeInput, saveAllyCode } from '@/components/AllyCodeInput';
 
 export default function Home() {
   const [_, setLocation] = useLocation();
@@ -15,6 +14,8 @@ export default function Home() {
 
   const handleAnalyze = () => {
     if (myAllyCode && opponentAllyCode) {
+      saveAllyCode(myAllyCode);
+      saveAllyCode(opponentAllyCode);
       setLocation('/matchup');
     }
   };
@@ -40,20 +41,20 @@ export default function Home() {
           <div className="grid grid-cols-2 gap-6">
             <div className="space-y-2">
               <Label className="font-mono text-xs uppercase tracking-wider text-muted-foreground">Your Ally Code</Label>
-              <Input 
-                placeholder="123-456-789" 
-                value={myAllyCode} 
-                onChange={(e) => setMyAllyCode(e.target.value)}
-                className="font-mono bg-background border-border focus-visible:ring-primary"
+              <AllyCodeInput
+                value={myAllyCode}
+                onChange={setMyAllyCode}
+                placeholder="123-456-789"
+                accentColor="primary"
               />
             </div>
             <div className="space-y-2">
               <Label className="font-mono text-xs uppercase tracking-wider text-muted-foreground">Target Ally Code</Label>
-              <Input 
-                placeholder="987-654-321" 
-                value={opponentAllyCode} 
-                onChange={(e) => setOpponentAllyCode(e.target.value)}
-                className="font-mono bg-background border-border focus-visible:ring-destructive"
+              <AllyCodeInput
+                value={opponentAllyCode}
+                onChange={setOpponentAllyCode}
+                placeholder="987-654-321"
+                accentColor="destructive"
               />
             </div>
           </div>

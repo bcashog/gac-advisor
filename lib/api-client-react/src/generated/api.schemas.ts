@@ -105,6 +105,27 @@ export interface MatchupRequest {
   format: MatchupRequestFormat;
 }
 
+export type GacSeasonProfileRecentSeasonsItem = {
+  season: string;
+  format: string;
+  league: string;
+  division: number;
+  rank: number;
+  season_points: number;
+};
+
+export interface GacSeasonProfile {
+  name: string;
+  ally_code: string;
+  /** @nullable */
+  current_league?: string | null;
+  /** @nullable */
+  current_division?: number | null;
+  /** @nullable */
+  current_rank?: number | null;
+  recent_seasons: GacSeasonProfileRecentSeasonsItem[];
+}
+
 export interface DefenseSuggestion {
   characters: string[];
   /** @nullable */

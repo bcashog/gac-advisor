@@ -19,6 +19,8 @@ export * from './defenseSuggestion';
 export * from './gacRound';
 export * from './gacRoundFormat';
 export * from './gacRoundResult';
+export * from './gacSeasonProfile';
+export * from './gacSeasonProfileRecentSeasonsItem';
 export * from './gacTeam';
 export * from './getCountersFormat';
 export * from './getCountersParams';
