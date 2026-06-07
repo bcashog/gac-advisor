@@ -1,6 +1,5 @@
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { logger } from "../../lib/logger";
-import { META_COUNTERS } from "../../data/meta-counters";
 
 const THRAWN_SYSTEM = `You are Grand Admiral Thrawn, the brilliant Chiss military strategist from Star Wars.
 You are advising a commander on Grand Arena Championship (GAC) strategy in the mobile game Star Wars: Galaxy of Heroes.
@@ -146,30 +145,13 @@ export interface GPTAssignment {
   reasoning: string;
 }
 
-export interface CounterIntel {
-  targetIndex: number;
-  archetypeName: string;
-  threatLevel: "extreme" | "high" | "medium" | "low";
-  description: string;
-  counters: Array<{
-    counterTeamName: string;
-    keyCharacters: string[];
-    availableKeyChars: string[];
-    hasKeyChars: boolean;
-    notes: string;
-    confidence: string;
-    requirements?: string;
-  }>;
-}
-
 export async function generateGPTAttackPlan(params: {
   myRoster: IndexedChar[];
   visibleTeams: ResolvedTarget[];
   format: "3v3" | "5v5";
-  counterIntel?: CounterIntel[];
   liveThreatSummary?: string;
 }): Promise<GPTAssignment[]> {
-  const { myRoster, visibleTeams, format, counterIntel = [], liveThreatSummary } = params;
+  const { myRoster, visibleTeams, format, liveThreatSummary } = params;
   const teamSize = format === "3v3" ? 3 : 5;
 
   const rosterLines = myRoster
@@ -189,27 +171,6 @@ export async function generateGPTAttackPlan(params: {
     })
     .join("\n");
 
-  // Build meta counter intel block
-  const intelBlock = counterIntel.length > 0
-    ? "\n\nMETA COUNTER DATABASE (community-verified counter data — USE THIS to guide your assignments):\n" +
-      counterIntel
-        .map((intel) => {
-          const letter = String.fromCharCode(65 + intel.targetIndex);
-          const counterLines = intel.counters
-            .slice(0, 3)
-            .map((c, ci) => {
-              const avail = c.availableKeyChars.length > 0
-                ? ` ✓ Player HAS: ${c.availableKeyChars.join(", ")}`
-                : " ✗ Player may lack key characters";
-              const req = c.requirements ? ` [Req: ${c.requirements}]` : "";
-              return `  ${ci + 1}. ${c.counterTeamName} — ${c.confidence.toUpperCase()} confidence${req}${avail}\n     Notes: ${c.notes}`;
-            })
-            .join("\n");
-          return `Target ${letter} identified as: ${intel.archetypeName} (Threat: ${intel.threatLevel})\n${intel.description}\nKnown counters:\n${counterLines}`;
-        })
-        .join("\n\n")
-    : "";
-
   const liveDataBlock = liveThreatSummary && liveThreatSummary !== "(no live data for these units)"
     ? `\n\nLIVE swgoh.gg THREAT DATA (current season — defense win rates from real battle data):\n${liveThreatSummary}\nNote: higher defense win rate = harder to beat. Use this to calibrate your win_rate estimates.`
     : "";
@@ -221,7 +182,7 @@ ${rosterLines}
 
 OPPONENT VISIBLE DEFENSE TEAMS:
 ${targetLines}
-${intelBlock}${liveDataBlock}
+${liveDataBlock}
 
 CRITICAL RULES (game engine rules — violations will break the plan):
 1. GALACTIC LEGENDS CANNOT BE ON THE SAME TEAM — this is an absolute game rule. Each team may have at most ONE [GALACTIC LEGEND].
@@ -345,30 +306,10 @@ export async function generateGPTDefensePlan(params: {
     })
     .join("\n");
 
-  // Build a list of known hard-to-counter archetypes the player has characters for
-  const rosterIdSet = new Set(myRoster.map((c) => c.base_id.toUpperCase()));
-  const metaDefenseHints = META_COUNTERS
-    .filter((arch) => arch.format === "both" || arch.format === format)
-    .filter((arch) =>
-      arch.threatLevel === "extreme" || arch.threatLevel === "high"
-    )
-    .filter((arch) =>
-      arch.leadIds.some((id) => rosterIdSet.has(id.toUpperCase()))
-    )
-    .map((arch) => {
-      const presentKey = arch.keyMembers.filter((id) => rosterIdSet.has(id.toUpperCase()));
-      return `- ${arch.name} (Threat: ${arch.threatLevel}): ${arch.description}${presentKey.length > 0 ? ` Player has key members: ${presentKey.join(", ")}` : ""}`;
-    });
-
-  const metaHintBlock = metaDefenseHints.length > 0
-    ? `\nMETA DEFENSE INTELLIGENCE (community-verified hard-to-counter teams this player can field):\n${metaDefenseHints.join("\n")}\nPRIORITIZE building these exact team compositions for defense.`
-    : "";
-
   const prompt = `You are an expert SWGOH GAC strategist. Suggest the best ${teamCount} DEFENSE teams from this roster for ${format} GAC.
 
 ROSTER:
 ${rosterLines}
-${metaHintBlock}
 
 RULES:
 1. Each team must be a coherent meta composition (e.g., Jabba with Krrsantan + Boushh; JMK with Commander Ahsoka/clones; SLKR with First Order; Lord Vader with Piett/Dark Troopers).
@@ -376,7 +317,7 @@ RULES:
 3. Each character can appear at most ONCE across all teams.
 4. Use exactly ${teamSize} characters per team.
 5. Pick characters that are hard to counter on defense (GLs, high-relic meta leads).
-6. Estimated_difficulty is how hard this team is to beat: 0.0 (easy) to 1.0 (nearly impossible). Use the threat level from the meta intelligence: extreme=0.90-1.0, high=0.75-0.90, medium=0.50-0.75.
+6. Estimated_difficulty is how hard this team is to beat: 0.0 (easy) to 1.0 (nearly impossible). Galactic Legends and well-known hard meta teams score 0.80+.
 
 Respond with valid JSON only:
 {

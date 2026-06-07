@@ -18,9 +18,7 @@ import {
   generateThrawnCommentary,
   generateGPTAttackPlan,
   generateGPTDefensePlan,
-  type CounterIntel,
 } from "./thrawn";
-import { findArchetype, getAvailableCounters } from "../../data/meta-counters";
 import { parseScreenshotWithVision } from "./screenshot";
 import { getDefenseThreatData, getDefenseThreatMap, formatThreatSummary } from "../../data/swgoh-counters-scraper";
 import { z } from "zod";
@@ -284,33 +282,6 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
       .filter(Boolean);
     const liveThreatSummary = formatThreatSummary(allDefenseLeads, threatMap);
 
-    // ── Build counter intel from meta database ─────────────────────────────
-    const myRosterIdSet = new Set(myAvailableChars.map((c) => c.base_id.toUpperCase()));
-    const counterIntel: CounterIntel[] = planTargets.reduce<CounterIntel[]>((acc, t, i) => {
-      const archetype = findArchetype(t.characters, t.leader ?? null, fmt);
-      if (!archetype) return acc;
-      const availCounters = getAvailableCounters(archetype, myRosterIdSet, fmt);
-      const intel: CounterIntel = {
-        targetIndex: i,
-        archetypeName: archetype.name,
-        threatLevel: archetype.threatLevel,
-        description: archetype.description,
-        counters: availCounters.map((c) => ({
-          counterTeamName: c.counterTeamName,
-          keyCharacters: c.keyCharacters,
-          availableKeyChars: c.available_key_chars,
-          hasKeyChars: c.has_key_chars,
-          notes: c.notes,
-          confidence: c.confidence,
-          requirements: c.requirements,
-        })),
-      };
-      acc.push(intel);
-      return acc;
-    }, []);
-
-    req.log.info({ counterIntelCount: counterIntel.length }, "Meta counter intel resolved");
-
     // ── Generate assignments: GPT first, algorithmic fallback ─────────────
     const teamSize = fmt === "3v3" ? 3 : 5;
     let assignments: Array<{
@@ -333,7 +304,6 @@ router.post("/gac/attack", async (req, res): Promise<void> => {
           myRoster: indexedRoster,
           visibleTeams: resolvedTargets,
           format: fmt,
-          counterIntel,
           liveThreatSummary: liveThreatSummary || undefined,
         });
         assignments = gptResult.map((a) => ({
