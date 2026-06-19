@@ -188,59 +188,7 @@ export interface CounterEntry {
 
 // ─── Fetch functions ────────────────────────────────────────────────────────
 
-export async function fetchPlayerProfile(allyCode: string): Promise<PlayerProfile> {
-  const code = normalizeAllyCode(allyCode);
-  // Correct endpoint: singular "player" (not "players")
-  const raw = await swgohFetch<RawPlayer>(`/player/${code}/`);
-
-  const characters: Character[] = raw.units
-    .filter((u) => u.data.combat_type === 1)
-    .map((u) => {
-      const allOmicrons = (u.data.ability_data ?? [])
-        .filter((a) => a.is_omicron)
-        .map((a) => a.id);
-      const learnedOmicrons = (u.data.ability_data ?? [])
-        .filter((a) => a.is_omicron && a.has_omicron_learned)
-        .map((a) => a.id);
-
-      // swgoh.gg relic_tier is offset by 2:
-      //   0 = below G13, 1 = G13 (relic unlocked), 2 = R1, 3 = R2 … 12 = R10
-      const rawRelic = u.data.relic_tier ?? 0;
-      const displayRelic = rawRelic >= 2 ? rawRelic - 2 : 0;
-
-      return {
-        base_id: u.data.base_id,
-        name: u.data.name,
-        gear_level: u.data.gear_level,
-        relic_tier: displayRelic,
-        power: u.data.power,
-        omicrons: allOmicrons,
-        learned_omicrons: learnedOmicrons,
-        is_galactic_legend: u.data.is_galactic_legend ?? false,
-        // Game asset image URL (no Cloudflare restriction)
-        image_url: `https://game-assets.swgoh.gg/textures/tex.charportrait_${u.data.base_id.toLowerCase()}.png`,
-      };
-    })
-    .sort((a, b) => b.power - a.power);
-
-  const datacrons: Datacron[] = (raw.datacrons ?? []).map((d) => ({
-    id: d.id,
-    level: d.tier,
-    description: d.ability?.description ?? null,
-    affinity: d.ability?.alignment ?? null,
-  }));
-
-  return {
-    ally_code: String(raw.data.ally_code),
-    name: raw.data.name,
-    galactic_power: raw.data.galactic_power,
-    characters,
-    datacrons,
-    portrait_image: raw.data.portrait_image ?? null,
-    league_name: raw.data.league_name ?? null,
-    skill_rating: raw.data.skill_rating ?? null,
-  };
-}
+export { fetchPlayerProfile } from "../../comlink/client";
 
 /**
  * GAC history is not available via swgoh.gg's public API.
